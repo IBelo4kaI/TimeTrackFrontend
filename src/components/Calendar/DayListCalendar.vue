@@ -41,7 +41,7 @@ import HeaderCalendar from '@/components/Calendar/HeaderCalendar.vue'
 import ContextMenu from '@/components/ContextMenu/ContextMenu.vue'
 import { SelectingHelper } from '@/helpers/selecting.helpers'
 import { useAddReportModalStore } from '@/stores/addReportModal'
-import { computed } from 'vue'
+import { computed, watch } from 'vue'
 import { applyDayAction } from '@/helpers/usertimeentry.helpers'
 import { useCalendarStore } from '@/stores/calendar'
 import { useContextMenuStore } from '@/stores/contexMenu'
@@ -106,6 +106,7 @@ const menuItems = computed(() =>
 
 // Обработчик действий меню
 const handleContextAction = async (action) => {
+  if (calendarStore.employeeMonthLocked) return
   try {
     const days = Array.from(selectingStore.selectedItems)
     const managerAction =
@@ -133,6 +134,10 @@ const handleContextAction = async (action) => {
 
 // Функция открытия меню
 const openCalendarMenu = (event, day) => {
+  if (calendarStore.employeeMonthLocked) {
+    contextMenuStore.contextClose()
+    return
+  }
   // Проверка перед открытием
   const beforeOpen = (data) => {
     if (!selectingStore.isItemSelected(data.day)) {
@@ -151,6 +156,10 @@ const openCalendarMenu = (event, day) => {
     beforeOpen,
   })
 }
+
+watch(() => calendarStore.employeeMonthLocked, (locked) => {
+  if (locked) contextMenuStore.contextClose()
+}, { immediate: true })
 
 // Настраиваем store для работы с днями календаря
 selectingStore.configure({

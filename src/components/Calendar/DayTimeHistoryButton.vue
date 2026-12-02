@@ -12,6 +12,9 @@
   >
     {{ label }}
   </button>
+  <span v-else-if="calendar.canViewManagerChangeMark && changed" class="manager-change-note manager-changed">
+    {{ label }}
+  </span>
 </template>
 <script setup>
 import { computed } from 'vue'
@@ -48,7 +51,7 @@ const openHistory = () => {
 }
 </script>
 <style scoped>
-.history-button {
+.history-button, .manager-change-note {
   padding: 0.25rem;
   border: 0;
   background: transparent;
@@ -59,6 +62,7 @@ const openHistory = () => {
   text-align: center;
   overflow-wrap: anywhere;
 }
+.manager-change-note { cursor: default; }
 .manager-changed {
   color: var(--accent);
   font-weight: 600;

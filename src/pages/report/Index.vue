@@ -85,7 +85,7 @@ const filteredRows = computed(() =>
     : requiredRows.value.filter((row) => row.status === selectedStatus.value)
 )
 const statusCounts = computed(() => {
-  const counts = { pending: 0, approved: 0, needs_review: 0 }
+  const counts = { pending: 0, approved: 0 }
   requiredRows.value.forEach((row) => {
     if (row.status in counts) counts[row.status]++
   })

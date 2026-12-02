@@ -1,8 +1,11 @@
 import { referenceApi, timeTrackApi } from './api'
 
+// Older backend instances may still return the retired status during rollout.
+const normalizeTimesheet = (value) => value?.status === 'needs_review' ? { ...value, status: 'pending' } : value
+
 export const getTimesheets = async (year, month, config) => {
   const response = await timeTrackApi.get(`/timesheets/${year}/${month}`, config)
-  return response.data
+  return Array.isArray(response.data) ? response.data.map(normalizeTimesheet) : response.data
 }
 
 export const setTimesheetApproval = async (userId, year, month, expectedRevision, approve, allowIncompleteMonth = false) => {
@@ -11,7 +14,7 @@ export const setTimesheetApproval = async (userId, year, month, expectedRevision
     `/timesheets/${encodeURIComponent(userId)}/${year}/${month}/${action}`,
     { expectedRevision, ...(allowIncompleteMonth ? { allowIncompleteMonth: true } : {}) }
   )
-  return response.data
+  return normalizeTimesheet(response.data)
 }
 
 // Optional labels must not block the report indefinitely or fall back to mocks.
@@ -24,7 +27,7 @@ const monthPath = (userId, year, month) => `/timesheets/${encodeURIComponent(use
 
 export const getTimesheetMonth = async (userId, year, month) => {
   const response = await timeTrackApi.get(monthPath(userId, year, month), { timeout: 10000 })
-  return response.data
+  return normalizeTimesheet(response.data)
 }
 export const getTimeEntryHistory = async (userId, year, month) => {
   const response = await timeTrackApi.get(`${monthPath(userId, year, month)}/history`, { timeout: 10000 })

@@ -4,7 +4,6 @@
     :class="[
       'day',
       { 'day-selected': isSelected },
-      { 'day-changed-after-approval': changedAfterApproval },
       { 'day-weekend': day.isWeekend },
     ]"
     @touchstart="handleMouseDown"
@@ -14,9 +13,6 @@
     <span class="day-number">
       {{ dayDate.getDate() }}
     </span>
-    <i v-if="changedAfterApproval" class="fa-regular fa-clock-rotate-left approval-change-icon"
-      role="img" aria-label="Изменён после последнего подтверждения"
-      title="Изменён после последнего подтверждения"></i>
     <span class="day-hours" v-if="day.hours > 0">
       {{ day.hours }}
     </span>
@@ -26,7 +22,6 @@
 </template>
 
 <script setup>
-import { useCalendarStore } from '@/stores/calendar'
 import { useDayEditorStore } from '@/stores/dayEditor'
 import DayTimeHistoryButton from './DayTimeHistoryButton.vue'
 import { WORK_LOCATIONS } from '@/constants/workLocation.constants'
@@ -43,8 +38,6 @@ const { day, isSelected } = defineProps({
 const dayElement = useTemplateRef('dayElement')
 const emit = defineEmits(['day-mouse-down', 'day-mouse-enter', 'day-click'])
 
-const calendar = useCalendarStore()
-const changedAfterApproval = computed(() => calendar.dayChangedAfterApproval(day.date))
 const dayEditor = useDayEditorStore()
 const openEditor = (event) => {
   if (event.target.closest('button, a, input, select, textarea, [role="button"]')) return
@@ -116,12 +109,6 @@ onMounted(() => {
 }
 
 
-.day-changed-after-approval {
-  position: relative;
-  outline: 1px dashed var(--warn);
-  outline-offset: -3px;
-}
-.approval-change-icon { position: absolute; top: .25rem; right: .25rem; color: var(--warn); font-size: .65rem; pointer-events: none; }
 .day-number {
   display: inline-flex;
   align-items: center;

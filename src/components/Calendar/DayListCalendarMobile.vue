@@ -7,10 +7,10 @@
       <ButtonUI type="muted" @click="changeModeSelecting">
         {{ selectingStore.isSelecting ? 'Отменить' : 'Выбрать' }}
       </ButtonUI>
-      <ButtonUI v-if="selectingStore.selectedCount" type="muted" @click="editSelected">
+      <ButtonUI v-if="selectingStore.selectedCount && !calendarStore.employeeMonthLocked" type="muted" @click="editSelected">
         Редактировать ({{ selectingStore.selectedCount }})
       </ButtonUI>
-      <template v-if="selectingStore.isSelecting">
+      <template v-if="selectingStore.isSelecting && !calendarStore.employeeMonthLocked">
         <span
           class="calendar-action-item"
           v-for="value in menuItems"
@@ -102,6 +102,7 @@ const menuItems = computed(() => calendarStore.isManagerCalendar ? [
 
 // Обработчик действий меню
 const handleContextAction = async (action) => {
+  if (calendarStore.employeeMonthLocked) return
   try {
     const days = Array.from(selectingStore.selectedItems)
     const managerAction = action === 'clear' ? calendarStore.managerOperation('delete')
