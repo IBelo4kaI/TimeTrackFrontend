@@ -12,3 +12,8 @@ export const runTimesheetReminderCheck = async () => {
     throw error
   }
 }
+
+export const runTimesheetApprovalReminderCheck = async () => {
+  const response = await timeTrackApi.post('/timesheet-reminder/approval/run')
+  return response.data
+}

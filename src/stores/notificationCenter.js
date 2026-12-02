@@ -118,6 +118,11 @@ export const useNotificationCenterStore = defineStore('notification-center', () 
     if (entityType === 'chat' && entityId) {
       return { name: 'chats', query: { open: entityId } }
     }
+    if (entityType === 'timesheet_approval') {
+      const period = /^(\d{4})-(\d{2})$/.exec(entityId || '')
+      if (!period || Number(period[1]) < 1 || Number(period[2]) < 1 || Number(period[2]) > 12) return null
+      return { name: 'report', query: { year: period[1], month: String(Number(period[2])) } }
+    }
     if (entityType === 'timesheet') {
       return { name: 'calendar' }
     }

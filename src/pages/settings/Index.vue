@@ -12,6 +12,7 @@
       <ManualNotificationSender />
       <NotificationTemplateSettings />
       <TimesheetReminderCard />
+      <TimesheetReminderCard approval />
     </template>
     <template v-else-if="submenuStore.activeTab === 'calendar'">
       <DayTypeSettings />

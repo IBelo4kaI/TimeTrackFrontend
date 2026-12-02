@@ -61,7 +61,8 @@ import ReportTable from '@/components/Report/ReportTable.vue'
 import { TIMESHEET_STATUSES } from '@/constants/timesheet.constants'
 import { useHeaderTitleStore } from '@/stores/headerTitle'
 import { useReportStore } from '@/stores/report'
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, ref, watch } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
 
 useHeaderTitleStore().setTitle('Табель', 'Сводная статистика по сотрудникам')
 const reportStore = useReportStore()
@@ -103,7 +104,29 @@ watch(
     }
   }
 )
-onMounted(() => reportStore.fetchAllStatistics())
+const route = useRoute()
+const router = useRouter()
+let periodInitialized = false
+watch(() => [route.query.year, route.query.month], ([year, month]) => {
+  const valid = typeof year === 'string' && /^\d{1,4}$/.test(year) && Number(year) >= 1
+    && typeof month === 'string' && /^\d{1,2}$/.test(month) && Number(month) >= 1 && Number(month) <= 12
+  const changed = valid && (reportStore.currentDate.getFullYear() !== Number(year)
+    || reportStore.currentDate.getMonth() + 1 !== Number(month))
+  if (changed) {
+    const date = new Date()
+    date.setFullYear(Number(year), Number(month) - 1, 1)
+    date.setHours(0, 0, 0, 0)
+    reportStore.currentDate = date
+  }
+  if (!periodInitialized || changed) void reportStore.fetchAllStatistics()
+  periodInitialized = true
+}, { immediate: true })
+watch(() => reportStore.currentDate, (date) => {
+  const year = String(date.getFullYear()), month = String(date.getMonth() + 1)
+  if (route.query.year !== year || route.query.month !== month) {
+    void router.replace({ query: { ...route.query, year, month } })
+  }
+})
 </script>
 
 <style scoped>

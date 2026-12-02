@@ -1,7 +1,12 @@
 <template>
   <div class="reminder-card">
-    <div class="reminder-card__title">Напоминания о заполнении табеля</div>
-    <div class="reminder-card__hint">
+    <div class="reminder-card__title">{{ props.approval ? 'Напоминания о подтверждении табелей' : 'Напоминания о заполнении табеля' }}</div>
+    <div v-if="props.approval" class="reminder-card__hint">
+      С 1 по 3 число руководители получают напоминания, если табели сотрудников их отделов
+      за прошлый месяц ещё требуют подтверждения. Непрочитанные уведомления не дублируются.
+      Кнопка запускает проверку сейчас, независимо от дня месяца.
+    </div>
+    <div v-else class="reminder-card__hint">
       Автоматически проверяется раз в сутки в первые дни месяца: если за
       прошлый месяц остались незаполненные дни, сотруднику уходит одно
       напоминание на месяц. Кнопка ниже запускает ту же проверку прямо
@@ -13,9 +18,9 @@
     </ButtonUI>
 
     <AppTable v-if="hasRun" :headers="headers" :rows="rows" row-key="key">
-      <template #cell-notified="{ value }">
-        <Badge :type="value ? 'success' : 'muted'">
-          {{ value ? 'Отправлено' : 'Уже отправлено' }}
+      <template #cell-notified="{ value, row }">
+        <Badge :type="row.error ? 'warn' : value ? 'success' : 'muted'" :title="row.error || undefined">
+          {{ row.error ? 'Ошибка проверки' : value ? 'Отправлено' : !props.approval ? 'Уже отправлено' : row.gaps ? 'Повтор не требуется' : 'Не требуется' }}
         </Badge>
       </template>
     </AppTable>
@@ -27,10 +32,12 @@ import AppTable from '@/components/AppTable.vue'
 import Badge from '@/components/Badge.vue'
 import ButtonUI from '@/components/ButtonUI.vue'
 import LoaderTitle from '@/components/Loader/LoaderTitle.vue'
-import { runTimesheetReminderCheck } from '@/services/timesheetReminder.api'
+import { runTimesheetReminderCheck, runTimesheetApprovalReminderCheck } from '@/services/timesheetReminder.api'
 import { useNotificationStore } from '@/stores/notification'
 import { useUserStore } from '@/stores/user'
 import { computed, ref } from 'vue'
+
+const props = defineProps({ approval: { type: Boolean, default: false } })
 
 const notificationStore = useNotificationStore()
 const userStore = useUserStore()
@@ -54,12 +61,12 @@ const MONTH_NAMES = [
   'декабрь',
 ]
 
-const headers = [
-  { valueKey: 'name', title: 'Сотрудник' },
+const headers = computed(() => [
+  { valueKey: 'name', title: props.approval ? 'Руководитель' : 'Сотрудник' },
   { valueKey: 'period', title: 'Период' },
-  { valueKey: 'gaps', title: 'Пропусков', align: 'right' },
+  { valueKey: 'gaps', title: props.approval ? 'Требуют подтверждения' : 'Пропусков', align: 'right' },
   { valueKey: 'notified', title: 'Статус' },
-]
+])
 
 function userName(userId) {
   const user = userStore.usersAll.find((u) => u.id === userId)
@@ -72,27 +79,39 @@ const rows = computed(() =>
     key: `${r.userId}:${r.year}-${r.month}`,
     name: userName(r.userId),
     period: `${MONTH_NAMES[r.month - 1]} ${r.year}`,
-    gaps: r.gaps,
+    gaps: props.approval ? r.pending : r.gaps,
+    error: r.error,
     notified: r.notified,
   }))
 )
 
 async function onRun() {
+  if (isRunning.value) return
   isRunning.value = true
+  if (props.approval) hasRun.value = false
   try {
-    const result = await runTimesheetReminderCheck()
+    const result = await (props.approval ? runTimesheetApprovalReminderCheck() : runTimesheetReminderCheck())
     results.value = result?.results ?? []
     hasRun.value = true
 
     const sent = result?.sent ?? 0
+    if (props.approval) {
+      const failed = result?.failed ?? 0
+      const pendingManagers = results.value.filter((row) => row.pending > 0 && !row.error).length
+      notificationStore.addNotification(failed
+        ? `Отправлено уведомлений — ${sent}, ошибок проверки — ${failed}`
+        : pendingManagers ? `Руководителей с неподтверждёнными табелями — ${pendingManagers}, отправлено уведомлений — ${sent}`
+          : 'Проверка выполнена: табелей, требующих подтверждения, не найдено', failed ? 'warning' : 'success')
+      return
+    }
     notificationStore.addNotification(
       results.value.length > 0
         ? `Проверка выполнена: незаполненных табелей — ${results.value.length}, отправлено уведомлений — ${sent}`
         : 'Проверка выполнена: незаполненных табелей не найдено',
       'success'
     )
-  } catch {
-    notificationStore.addNotification('Не удалось запустить проверку', 'error')
+  } catch (error) {
+    notificationStore.addNotification(props.approval ? error.message || 'Не удалось проверить табели' : 'Не удалось запустить проверку', 'error')
   } finally {
     isRunning.value = false
   }
