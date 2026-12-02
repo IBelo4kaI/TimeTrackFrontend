@@ -135,12 +135,10 @@
                 </td>
                 <td class="td align-center">
                   <div class="row-actions">
-                    <RouterLink
-                      class="calendar-link"
-                      v-tooltip="'Перейти к календарю'"
-                      :to="calendarLinkFor(row)"
-                    >
-                      <i class="fa-regular fa-calendar"></i>
+                    <RouterLink :to="calendarLinkFor(row)">
+                      <ButtonUI v-tooltip="'Перейти к календарю'">
+                        <i class="fa-regular fa-calendar"></i>
+                      </ButtonUI>
                     </RouterLink>
                     <ButtonUI
                       v-if="row.canApprove && TIMESHEET_STATUSES[row.status]"
