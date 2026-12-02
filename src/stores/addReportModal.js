@@ -49,6 +49,10 @@ export const useAddReportModalStore = defineStore('add-report-modal', () => {
   const { selectedItems } = storeToRefs(selectingStore)
 
   const open = (day, legacy = false) => {
+    if (calendarStore.employeeMonthLocked) {
+      notificationStore.addNotification('Табель подтверждён. Для правок обратитесь к руководителю или администратору.', 'warning')
+      return
+    }
     if (!legacy && !day && selectedItems.value.size > 1) {
       void useDayEditorStore().openGroup(Array.from(selectedItems.value))
       return

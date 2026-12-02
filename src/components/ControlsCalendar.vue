@@ -28,6 +28,7 @@
     <div class="controls-action">
       <ButtonUI
         v-if="page == 'calendar'"
+        :disabled="store.employeeMonthLocked"
         icon="fa-light fa-plus"
         @click="modalStore.open()"
       >

@@ -15,7 +15,8 @@
       class="approval-action"
       :type="calendar.monthState.status === 'approved' ? 'muted' : 'success'"
       :disabled="
-        calendar.approvalPending || calendar.mutationPending || loading
+        calendar.approvalPending || calendar.mutationPending || loading ||
+        (calendar.monthState.status !== 'approved' && calendar.monthState.monthComplete !== true && calendar.monthState.canApproveEarly !== true)
       "
       @click="calendar.setApproval(calendar.monthState.status !== 'approved')"
     >
@@ -27,6 +28,9 @@
             : 'Подтвердить'
       }}
     </ButtonUI>
+    <p v-if="!loading && meta && calendar.canApprove && calendar.monthState.requiresApproval !== false && calendar.monthState.status !== 'approved' && calendar.monthState.monthComplete !== true"
+      class="approval-note">Месяц ещё не завершён. Обычное подтверждение доступно с начала следующего месяца.</p>
+    <p v-if="calendar.employeeMonthLocked" class="approval-note">Табель подтверждён. Для правок обратитесь к руководителю или администратору.</p>
     <ButtonUI
       v-if="!loading && (!meta || calendar.historyError)"
       class="retry"
@@ -120,6 +124,7 @@ const meta = computed(() =>
   opacity: 0.6;
   cursor: wait;
 }
+.approval-note { margin: 0; padding: .5rem .71rem; font-size: .8rem; font-weight: 400; line-height: 1.35; color: var(--muted-text); }
 .history-error {
   font-weight: 400;
   color: var(--muted-text);

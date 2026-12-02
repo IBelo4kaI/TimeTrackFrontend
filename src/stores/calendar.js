@@ -29,6 +29,7 @@ import {
 } from '../helpers/calendar.helpers'
 import { useDayTypesStore } from './dayTypes'
 import { useNotificationStore } from './notification'
+import { useConfirmModal } from './confirmModal'
 import { useSelectingStore } from './selecting'
 import { useUserStore } from './user'
 import { parseDate } from '@/utils/date.utils'
@@ -93,6 +94,14 @@ export const useCalendarStore = defineStore('calendar', () => {
     && monthState.value?.year === currentDate.value.getFullYear()
     && monthState.value?.month === currentDate.value.getMonth() + 1
     && Number.isSafeInteger(monthState.value?.revision) && monthState.value.revision >= 0)
+  const approvedMonthEditError = (action) => {
+    const state = monthState.value
+    if (selectedUserId.value !== userStore.user?.id || state?.userId !== selectedUserId.value
+      || state?.year !== currentDate.value.getFullYear() || state?.month !== currentDate.value.getMonth() + 1
+      || state?.status !== 'approved' || userStore.hasPermission('calendar.all', action)) return ''
+    return 'Табель подтверждён. Для изменения обратитесь к руководителю или администратору.'
+  }
+  const employeeMonthLocked = computed(() => ['create', 'edit', 'delete'].every((action) => !!approvedMonthEditError(action)))
   const canViewTimeHistory = computed(() => {
     if (!selectedUserId.value || isLoading.value || !historyReady.value || historyError.value
       || loadedContext !== contextKey()) return false
@@ -234,16 +243,32 @@ export const useCalendarStore = defineStore('calendar', () => {
     }
   }
 
-  const setApproval = async (approve) => {
+  const setApproval = async (approve, allowIncompleteMonth = false) => {
     if (!canApprove.value || approvalPending.value || mutationPending.value) return
     const context = contextKey()
     const userId = selectedUserId.value
     const year = currentDate.value.getFullYear(), month = currentDate.value.getMonth() + 1
     const revision = monthState.value.revision
     const notifications = useNotificationStore()
+    if (approve && monthState.value.monthComplete !== true) {
+      if (monthState.value.canApproveEarly !== true) {
+        notifications.addNotification('Месяц ещё не завершён. Подтверждение доступно с начала следующего месяца.', 'warning')
+        return
+      }
+      if (!allowIncompleteMonth) {
+        useConfirmModal().open(() => {
+          if (context !== contextKey() || revision !== monthState.value?.revision) {
+            notifications.addNotification('Табель изменился. Проверьте актуальные данные перед подтверждением.', 'warning')
+            return
+          }
+          return setApproval(approve, true)
+        }, 'Месяц ещё не завершён. Подтвердить табель досрочно?')
+        return
+      }
+    }
     approvalPending.value = true
     try {
-      await setTimesheetApproval(userId, year, month, revision, approve)
+      await setTimesheetApproval(userId, year, month, revision, approve, allowIncompleteMonth)
       notifications.addNotification(approve ? 'Табель подтверждён' : 'Подтверждение табеля снято', 'success')
     } catch (error) {
       if (error.response?.status === 409) {
@@ -308,6 +333,9 @@ export const useCalendarStore = defineStore('calendar', () => {
   }
 
   const updateDay = async (daysUpdate, daysCreate, comment) => {
+    const locked = (daysUpdate.entities.length && approvedMonthEditError('edit'))
+      || (daysCreate.entities.length && approvedMonthEditError('create'))
+    if (locked) throw new Error(locked)
     if ((managerOperation('edit') && daysUpdate.entities.length) || (managerOperation('create') && daysCreate.entities.length)) {
       if (daysUpdate.entities.length && daysCreate.entities.length) throw new Error('Выберите отдельно новые дни или существующие записи.')
       const updating = daysUpdate.entities.length > 0
@@ -325,6 +353,8 @@ export const useCalendarStore = defineStore('calendar', () => {
   }
 
   const deleteDay = async (daysDelete, comment) => {
+    const locked = approvedMonthEditError('delete')
+    if (daysDelete.entryDate.length && locked) throw new Error(locked)
     if (managerOperation('delete') && daysDelete.entryDate.length) {
       return managerWrite(daysDelete.userId, 'delete', daysDelete.entryDate.map((entryDate) => ({ entryDate })), comment)
     }
@@ -445,7 +475,7 @@ export const useCalendarStore = defineStore('calendar', () => {
     canSelectEmployees, employeeOptions, employeesError,
     hoveredBirthday,
     timeHistory, historyReady, historyError, monthState, isManagerCalendar, mutationPending,
-    canApprove, approvalPending, setApproval,
+    canApprove, approvalPending, setApproval, approvedMonthEditError, employeeMonthLocked,
     managerOperation, managerDayError, historyForDay, managerChangedDay, canViewTimeHistory,
     daysChangedAfterApproval, dayChangedAfterApproval,
 

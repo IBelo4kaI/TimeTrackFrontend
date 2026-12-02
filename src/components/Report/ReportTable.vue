@@ -147,8 +147,10 @@
                       :disabled="
                         reportStore.isDeciding(row.id) ||
                         isLoading ||
-                        !Number.isSafeInteger(row.revision)
+                        !Number.isSafeInteger(row.revision) ||
+                        (row.status !== 'approved' && !row.monthComplete && !row.canApproveEarly)
                       "
+                      :title="row.status !== 'approved' && !row.monthComplete ? 'Месяц ещё не завершён' : undefined"
                       :aria-label="`${row.status === 'approved' ? 'Снять подтверждение' : 'Подтвердить'}: ${row.name}`"
                       @click="
                         reportStore.setApproval(

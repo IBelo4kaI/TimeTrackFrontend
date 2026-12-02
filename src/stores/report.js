@@ -4,6 +4,7 @@ import { defineStore } from 'pinia'
 import { computed, ref, shallowRef } from 'vue'
 import { useNotificationStore } from './notification'
 import { useUserStore } from './user'
+import { useConfirmModal } from './confirmModal'
 
 export const useReportStore = defineStore('report', () => {
   const currentDate = shallowRef(new Date())
@@ -90,6 +91,8 @@ export const useReportStore = defineStore('report', () => {
       approvedAt: row.approvedAt,
       approvedByName: authorName(row.approvedBy),
       canApprove: row.canApprove === true,
+      monthComplete: row.monthComplete === true,
+      canApproveEarly: row.canApproveEarly === true,
       standardHours: data?.hours?.standardHours ?? 0,
       totalHours: data?.hours?.totalHours ?? 0,
       standardWorkDays: data?.workDays?.standardWorkDays ?? 0,
@@ -103,17 +106,35 @@ export const useReportStore = defineStore('report', () => {
     }
   }).sort((a, b) => a.name.localeCompare(b.name, 'ru')))
 
-  const setApproval = async (id, approve) => {
+  const setApproval = async (id, approve, allowIncompleteMonth = false) => {
     const period = periodKey()
     const row = allUsersData.value.find((item) => item.userId === id)
     const key = `${period}:${id}`
     if (isLoadingAll.value || loadedPeriod !== period || pendingDecisions.value.has(key)
       || row?.canApprove !== true || !Number.isSafeInteger(row.revision) || row.revision < 0) return
+    if (approve && row.monthComplete !== true) {
+      if (row.canApproveEarly !== true) {
+        notifications.addNotification('Месяц ещё не завершён. Подтверждение доступно с начала следующего месяца.', 'warning')
+        return
+      }
+      if (!allowIncompleteMonth) {
+        const revision = row.revision
+        useConfirmModal().open(() => {
+          const actual = allUsersData.value.find((item) => item.userId === id)
+          if (period !== periodKey() || actual?.revision !== revision) {
+            notifications.addNotification('Табель изменился. Проверьте актуальные данные перед подтверждением.', 'warning')
+            return
+          }
+          return setApproval(id, approve, true)
+        }, 'Месяц ещё не завершён. Подтвердить табель досрочно?')
+        return
+      }
+    }
     pendingDecisions.value.add(key)
     const year = currentDate.value.getFullYear()
     const month = currentDate.value.getMonth() + 1
     try {
-      await setTimesheetApproval(id, year, month, row.revision, approve)
+      await setTimesheetApproval(id, year, month, row.revision, approve, allowIncompleteMonth)
       notifications.addNotification(approve ? 'Табель подтверждён' : 'Подтверждение табеля снято', 'success')
       if (period === periodKey()) await fetchAllStatistics()
     } catch (error) {

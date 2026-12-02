@@ -5,11 +5,11 @@ export const getTimesheets = async (year, month, config) => {
   return response.data
 }
 
-export const setTimesheetApproval = async (userId, year, month, expectedRevision, approve) => {
+export const setTimesheetApproval = async (userId, year, month, expectedRevision, approve, allowIncompleteMonth = false) => {
   const action = approve ? 'approve' : 'unapprove'
   const response = await timeTrackApi.post(
     `/timesheets/${encodeURIComponent(userId)}/${year}/${month}/${action}`,
-    { expectedRevision }
+    { expectedRevision, ...(allowIncompleteMonth ? { allowIncompleteMonth: true } : {}) }
   )
   return response.data
 }
