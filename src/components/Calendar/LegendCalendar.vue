@@ -1,5 +1,9 @@
 <template>
   <div class="legend">
+    <div v-if="calendar.daysChangedAfterApproval.size" class="legend-item">
+      <i class="fa-regular fa-clock-rotate-left approval-change-icon" aria-hidden="true"></i>
+      <span>Изменён после подтверждения</span>
+    </div>
     <template v-for="dayType in dayTypesStore.dayTypes">
       <div class="legend-item">
         <div
@@ -17,15 +21,18 @@
 </template>
 
 <script setup>
+import { useCalendarStore } from '@/stores/calendar'
 import { WORK_LOCATIONS } from '@/constants/workLocation.constants'
 import { useDayTypesStore } from '@/stores/dayTypes'
 
+const calendar = useCalendarStore()
 const dayTypesStore = useDayTypesStore()
 </script>
 
 <style scoped>
 .legend {
   display: flex;
+  flex-wrap: wrap;
   gap: 0.71rem;
   padding: 0.5rem var(--padding-secondary);
   border-radius: var(--border-radius);
@@ -33,6 +40,7 @@ const dayTypesStore = useDayTypesStore()
   background: var(--foreground);
   font-size: 0.85rem;
 }
+.approval-change-icon { color: var(--warn); }
 .legend-item {
   display: flex;
   align-items: center;

@@ -1,5 +1,5 @@
 import { getTimesheets, getTimesheetMonth, getTimeEntryHistory, editTimesheetEntries, setTimesheetApproval } from '@/services/timesheets.api'
-import { historyDayKey, historyId } from '@/utils/timeEntryHistory.utils'
+import { historyDayKey, historyId, historyEventAfterApproval } from '@/utils/timeEntryHistory.utils'
 // stores/calendar.store.js
 import { getCalendarDays } from '@/services/calendar.api'
 import {
@@ -103,6 +103,16 @@ export const useCalendarStore = defineStore('calendar', () => {
       : employeesReady.value
   })
   const historyForDay = (date) => timeHistory.value.filter((event) => historyDayKey(event.entryDate) === historyDayKey(date))
+  const daysChangedAfterApproval = computed(() => {
+    const state = monthState.value
+    if (!canViewTimeHistory.value || state?.userId !== selectedUserId.value
+      || state?.year !== currentDate.value.getFullYear() || state?.month !== currentDate.value.getMonth() + 1
+      || !Number.isSafeInteger(state?.approvedRevision) || state.approvedRevision < 0) return new Set()
+    return new Set(timeHistory.value
+      .filter((event) => historyEventAfterApproval(event, state.approvedRevision))
+      .map((event) => historyDayKey(event.entryDate)).filter(Boolean))
+  })
+  const dayChangedAfterApproval = (date) => daysChangedAfterApproval.value.has(historyDayKey(date))
   const managerChangedDay = (date) => historyForDay(date).some((event) => event.actorType === 'manager')
   const managerDayError = (day) => {
     if (loadedContext !== contextKey() || isLoading.value || mutationPending.value || !historyReady.value || scopeRow.value?.canEdit !== true) return 'Не подтверждены права или не загружена история. Обновите календарь.'
@@ -437,6 +447,7 @@ export const useCalendarStore = defineStore('calendar', () => {
     timeHistory, historyReady, historyError, monthState, isManagerCalendar, mutationPending,
     canApprove, approvalPending, setApproval,
     managerOperation, managerDayError, historyForDay, managerChangedDay, canViewTimeHistory,
+    daysChangedAfterApproval, dayChangedAfterApproval,
 
     // Computed
     currentMonth,

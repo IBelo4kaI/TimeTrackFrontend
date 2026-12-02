@@ -41,7 +41,7 @@ const openHistory = () => {
         name: 'history',
         type: 'component',
         component: DayTimeHistory,
-        props: { events: events.value, date: props.date },
+        props: { events: events.value, date: props.date, approvedRevision: calendar.monthState?.approvedRevision ?? null },
       },
     ],
   })

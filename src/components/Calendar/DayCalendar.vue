@@ -3,6 +3,7 @@
     :class="[
       'day',
       { 'day-selected': isSelected },
+      { 'day-changed-after-approval': changedAfterApproval },
       { 'day-weekend': day.isWeekend },
       { 'day-birthday-hovered': isBirthdayHovered },
     ]"
@@ -15,6 +16,9 @@
     <div class="day-header">
       <span class="day-number">
         {{ dayDate.getDate() }}
+        <i v-if="changedAfterApproval" class="fa-regular fa-clock-rotate-left approval-change-icon"
+          role="img" aria-label="Изменён после последнего подтверждения"
+          title="Изменён после последнего подтверждения"></i>
       </span>
       <!-- <div class="day-birthdays" v-if="birthdays.length > 0">
         <span class="day-number day-birthday" v-for="birthday in birthdays">
@@ -106,6 +110,7 @@ const emit = defineEmits(['day-mouse-down', 'day-mouse-enter', 'day-click'])
 const userStore = useUserStore()
 
 const calendarStore = useCalendarStore()
+const changedAfterApproval = computed(() => calendarStore.dayChangedAfterApproval(day.date))
 const selecting = useSelectingStore()
 const dayEditor = useDayEditorStore()
 const openEditor = (event) => {
@@ -220,6 +225,11 @@ const dayStyle = computed(() => {
   padding: 0.5rem 0.5rem 0 0.5rem;
 }
 
+.day-changed-after-approval {
+  outline: 1px dashed var(--warn);
+  outline-offset: -3px;
+}
+.approval-change-icon { color: var(--warn); font-size: .75rem; margin-left: .3rem; }
 .day-number {
   display: inline-flex;
   align-items: center;

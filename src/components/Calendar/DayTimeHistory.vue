@@ -2,11 +2,13 @@
   <div class="day-history">
     <p class="history-day">{{ selectedDate }}</p>
     <div class="history-events" tabindex="0" aria-label="События изменения рабочего времени">
-      <article v-for="event in newestEvents" :key="event.id" class="history-event">
+      <article v-for="event in newestEvents" :key="event.id" class="history-event"
+        :class="{ 'history-event--after-approval': afterApproval(event) }">
         <header class="event-header">
           <strong>{{ operations[event.operation] || event.operation }}</strong>
           <time :datetime="event.createdAt">{{ formatDate(event.createdAt) }}</time>
         </header>
+        <p v-if="afterApproval(event)" class="event-review-note">Изменение после последнего подтверждения</p>
         <div class="event-author">
           <span>{{ author(event) }}</span>
           <span class="author-role">{{ roles[event.actorType] || event.actorType }}</span>
@@ -26,9 +28,10 @@
 import { computed } from 'vue'
 import { useUserStore } from '@/stores/user'
 import { useDayTypesStore } from '@/stores/dayTypes'
-import { historyId } from '@/utils/timeEntryHistory.utils'
-const props = defineProps({ events: { type: Array, default: () => [] }, date: { type: String, required: true } })
+import { historyId, historyEventAfterApproval } from '@/utils/timeEntryHistory.utils'
+const props = defineProps({ events: { type: Array, default: () => [] }, date: { type: String, required: true }, approvedRevision: { type: Number, default: null } })
 const selectedDate = computed(() => new Date(props.date).toLocaleDateString('ru-RU', { timeZone: 'UTC', day: 'numeric', month: 'long', year: 'numeric' }))
+const afterApproval = (event) => historyEventAfterApproval(event, props.approvedRevision)
 const newestEvents = computed(() => [...props.events].reverse())
 const users = useUserStore(), types = useDayTypesStore()
 const operations = { create: 'Запись создана', update: 'Запись изменена', delete: 'Запись удалена' }
@@ -56,6 +59,8 @@ const snapshot = (value) => {
 .history-day { margin: 0; color: var(--muted-text); font-size: .9rem; }
 .history-events { display: flex; flex-direction: column; gap: .75rem; max-height: min(32rem, calc(100dvh - 14rem)); overflow-y: auto; overscroll-behavior: contain; }
 .history-event { padding: .85rem; border: 1px solid var(--border-color); border-radius: var(--border-radius); }
+.history-event--after-approval { border-color: var(--warn); }
+.event-review-note { margin: .4rem 0 0; color: var(--warn); font-size: .8rem; font-weight: 600; }
 .event-header { display: flex; justify-content: space-between; flex-wrap: wrap; gap: .35rem .75rem; }
 .event-header time { color: var(--muted-text); font-size: .8rem; }
 .event-author { display: flex; flex-wrap: wrap; gap: .3rem .6rem; margin-top: .4rem; font-size: .85rem; overflow-wrap: anywhere; }
