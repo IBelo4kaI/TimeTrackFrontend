@@ -124,7 +124,7 @@ const meta = computed(() =>
   opacity: 0.6;
   cursor: wait;
 }
-.approval-note { margin: 0; padding: .5rem .71rem; font-size: .8rem; font-weight: 400; line-height: 1.35; color: var(--muted-text); }
+.approval-note { contain: inline-size; white-space: normal; overflow-wrap: anywhere; margin: 0; padding: .5rem .71rem; font-size: .8rem; font-weight: 400; line-height: 1.35; color: var(--muted-text); }
 .history-error {
   font-weight: 400;
   color: var(--muted-text);
