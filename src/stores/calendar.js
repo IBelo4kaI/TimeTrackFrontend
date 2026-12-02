@@ -430,7 +430,6 @@ export const useCalendarStore = defineStore('calendar', () => {
       calendarDays.value,
       vacationTypeId,
       viewedGenderId.value,
-      viewedIndividualStandard.value,
       dayTypesStore.getDayTypeIdByName('preholiday')
     )
     return Math.max(0, standard - vacationNorm)

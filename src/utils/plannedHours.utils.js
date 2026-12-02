@@ -65,7 +65,6 @@ export function vacationNormHours(
   days,
   vacationTypeId,
   genderId,
-  individualStandard,
   preholidayTypeId
 ) {
   if (!vacationTypeId) return 0
@@ -76,7 +75,7 @@ export function vacationNormHours(
       total += dailyNorm(
         new Date(day.date),
         genderId,
-        individualStandard,
+        null, // Отпуск вычитается по дневной норме, без усреднения месячной.
         isPreholiday(day, preholidayTypeId)
       )
     }
