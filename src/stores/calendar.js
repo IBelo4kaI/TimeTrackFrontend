@@ -208,7 +208,7 @@ export const useCalendarStore = defineStore('calendar', () => {
       if (seq !== fetchSeq || context !== contextKey()) return
 
       if (!Array.isArray(result?.days)) throw new Error('Некорректный ответ календаря')
-      data.value = result.days
+      data.value = result.days.map((day) => ({ ...day, businessTrips: day.businessTrips ?? [] }))
       prevMonthDays.value = userId ? generatePrevMonthDays(first) : []
       nextMonthDays.value = userId ? generateNextMonthDays(last) : []
       statsData.value = stats ?? (Array.isArray(scope?.rows) ? scope.rows.find((row) => row?.userId === userId)?.statistics : null) ?? null

@@ -18,10 +18,12 @@
     </span>
     <i v-if="locationIcon" class="day-location" :class="locationIcon.icon"></i>
     <DayTimeHistoryButton :date="day.date" />
+    <BusinessTripMarks :trips="day.businessTrips" compact />
   </div>
 </template>
 
 <script setup>
+import BusinessTripMarks from '@/components/BusinessTrip/BusinessTripMarks.vue'
 import { useDayEditorStore } from '@/stores/dayEditor'
 import DayTimeHistoryButton from './DayTimeHistoryButton.vue'
 import { WORK_LOCATIONS } from '@/constants/workLocation.constants'

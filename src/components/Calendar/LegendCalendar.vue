@@ -9,6 +9,7 @@
         <span>{{ dayType[1].name }}</span>
       </div>
     </template>
+    <div class="legend-item" style="color: var(--accent)"><i class="fa-regular fa-suitcase" aria-hidden="true"></i><span>Командировка</span></div>
     <div v-for="loc in WORK_LOCATIONS" :key="loc.title" class="legend-item">
       <i :class="loc.icon"></i>
       <span>{{ loc.title }}</span>

@@ -63,6 +63,12 @@ export const routesNavigation = {
       action: 'read',
     },
   },
+  businessTrips: {
+    path: '/business-trip',
+    name: 'business-trips',
+    component: () => import('@/pages/businessTrip/BusinessTrips.vue'),
+    meta: { title: 'Командировки', icon: 'fa-light fa-suitcase', entity: 'business_trip', action: 'read' },
+  },
   docs: {
     path: '/docs',
     name: 'docs',
@@ -117,9 +123,23 @@ router.addRoute(routesNavigation.dashboard)
 router.addRoute(routesNavigation.calendar)
 router.addRoute(routesNavigation.report)
 router.addRoute(routesNavigation.vacation)
+router.addRoute(routesNavigation.businessTrips)
 router.addRoute(routesNavigation.docs)
 router.addRoute(routesNavigation.chats)
 router.addRoute(routesNavigation.settings)
+
+router.addRoute({
+  path: '/business-trip/create',
+  name: 'business-trip-create',
+  component: () => import('@/pages/businessTrip/BusinessTrip.vue'),
+  meta: { title: 'Новая командировка', entity: 'business_trip', action: 'create' },
+})
+router.addRoute({
+  path: '/business-trip/:id',
+  name: 'business-trip',
+  component: () => import('@/pages/businessTrip/BusinessTrip.vue'),
+  meta: { title: 'Командировка', entity: 'business_trip', action: 'read' },
+})
 
 router.addRoute({
   path: '/profile',

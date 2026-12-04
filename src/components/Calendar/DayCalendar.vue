@@ -52,6 +52,7 @@
       </div>
     </div>
     <DayTimeHistoryButton :date="day.date" />
+    <BusinessTripMarks :trips="day.businessTrips" />
     <div class="day-footer">
       <div
         class="day-usertype day-flex-row"
@@ -85,6 +86,7 @@
 </template>
 
 <script setup>
+import BusinessTripMarks from '@/components/BusinessTrip/BusinessTripMarks.vue'
 import { useDayEditorStore } from '@/stores/dayEditor'
 import { useSelectingStore } from '@/stores/selecting'
 import DayTimeHistoryButton from './DayTimeHistoryButton.vue'
