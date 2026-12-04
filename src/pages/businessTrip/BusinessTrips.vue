@@ -16,7 +16,7 @@
         empty-text="Сотрудники не найдены"
         aria-label="Сотрудник"
       />
-      <ButtonUI v-if="userStore.hasPermission('business_trip', 'create')" icon="fa-regular fa-plus" @click="router.push({ name: 'business-trip-create' })">Добавить командировку</ButtonUI>
+      <ButtonUI v-if="store.target === 'all' ? userStore.hasPermission('business_trip.all', 'create') : userStore.hasPermission('business_trip', 'create')" icon="fa-regular fa-plus" @click="router.push({ name: 'business-trip-create', query: store.target === 'all' ? { forEmployee: '1', ...(store.selectedEmployee && { userId: store.selectedEmployee }) } : {} })">Добавить командировку</ButtonUI>
     </header>
     <div v-if="store.loading" class="panel state" role="status">Загрузка командировок…</div>
     <div v-else-if="store.error" class="panel state" role="alert"><p>{{ store.error }}</p><ButtonUI @click="store.fetchTrips">Повторить</ButtonUI></div>

@@ -1,7 +1,8 @@
 <template>
   <div class="trip-page">
     <header class="trip-header">
-      <RouterLink class="back-link" :to="{ name: 'business-trips' }"><i class="fa-regular fa-arrow-left" aria-hidden="true"></i> К командировкам</RouterLink>
+      <button v-if="creating" type="button" class="back-link" :disabled="busy" @click="goBack"><i class="fa-regular fa-arrow-left" aria-hidden="true"></i> Назад</button>
+      <RouterLink v-else class="back-link" :to="{ name: 'business-trips' }"><i class="fa-regular fa-arrow-left" aria-hidden="true"></i> К командировкам</RouterLink>
       <div class="trip-heading">
         <span v-if="trip && !creating" class="trip-icon" aria-hidden="true"><i class="fa-regular fa-suitcase"></i></span>
         <div class="trip-heading-content">
@@ -14,7 +15,7 @@
     <div v-else-if="loadError" class="panel" role="alert"><p>{{ loadError }}</p><ButtonUI @click="load">Повторить</ButtonUI></div>
     <template v-else>
       <section v-if="creating || editing" class="panel form-panel">
-        <BusinessTripForm :trip="trip" :busy="busy" @save="save" @cancel="cancelEdit" />
+        <BusinessTripForm :trip="trip" :busy="busy" :select-employee="selectEmployee" :employees="employees" :initial-employee-id="initialEmployeeId" :employees-loading="employeesLoading" :employees-error="employeesError" :current-employee-name="currentEmployeeName" :current-user-id="userStore.user?.id" :can-create-own="userStore.hasPermission('business_trip', 'create')" @dirty="formDirty = $event" @save="save" @cancel="cancelEdit" />
         <p v-if="actionError" class="error" role="alert">{{ actionError }}</p>
       </section>
       <template v-else-if="trip">
@@ -51,11 +52,11 @@
 
 <script setup>
 import { computed, ref, watch } from 'vue'
-import { RouterLink, useRoute, useRouter } from 'vue-router'
+import { onBeforeRouteLeave, onBeforeRouteUpdate, RouterLink, useRoute, useRouter } from 'vue-router'
 import ButtonUI from '@/components/ButtonUI.vue'
 import BusinessTripForm from '@/components/BusinessTrip/BusinessTripForm.vue'
 import EntityFiles from '@/components/Document/EntityFiles.vue'
-import { getBusinessTrip, createBusinessTrip, updateBusinessTrip, deleteBusinessTrip, uploadBusinessTripFile } from '@/services/businessTrip.api'
+import { getBusinessTrip, getBusinessTripEmployees, createBusinessTrip, updateBusinessTrip, deleteBusinessTrip, uploadBusinessTripFile } from '@/services/businessTrip.api'
 import { useUserStore } from '@/stores/user'
 import { useNotificationStore } from '@/stores/notification'
 import { useConfirmModal } from '@/stores/confirmModal'
@@ -67,6 +68,11 @@ const userStore = useUserStore()
 const notifications = useNotificationStore()
 const confirm = useConfirmModal()
 const creating = computed(() => route.name === 'business-trip-create')
+const selectEmployee = computed(() => creating.value && route.query.forEmployee === '1')
+const initialEmployeeId = computed(() => typeof route.query.userId === 'string' ? route.query.userId : '')
+const employees = ref([])
+const employeesLoading = ref(false)
+const employeesError = ref('')
 const trip = ref(null)
 const loading = ref(false)
 const busy = ref(false)
@@ -74,6 +80,14 @@ const editing = ref(false)
 const loadError = ref('')
 const actionError = ref('')
 const fileCount = ref(0)
+const formDirty = ref(false)
+let submitted = false
+const currentEmployeeName = computed(() => [userStore.user?.surname, userStore.user?.name, userStore.user?.patronymic].filter(Boolean).join(' '))
+function confirmLeaving() {
+  return !creating.value || !formDirty.value || submitted || window.confirm('Введённые данные не сохранятся. Уйти со страницы?')
+}
+onBeforeRouteLeave(confirmLeaving)
+onBeforeRouteUpdate(confirmLeaving)
 useSubmenuStore().reset()
 const can = (action) => !!trip.value && userStore.hasPermission('business_trip', action) && (
   trip.value.userId === userStore.user?.id || userStore.hasPermission('business_trip.all', action)
@@ -91,14 +105,33 @@ async function load() {
   loading.value = true
   loadError.value = ''
   actionError.value = ''
+  formDirty.value = false
+  submitted = false
   editing.value = false
   trip.value = null
   fileCount.value = 0
-  useHeaderTitleStore().setTitle(creating.value ? 'Новая командировка' : 'Командировка', '')
+  employees.value = []
+  employeesLoading.value = false
+  employeesError.value = ''
+  useHeaderTitleStore().setTitle(creating.value ? 'Создание командировки' : 'Командировка', creating.value ? 'Новая командировка по шагам' : '')
   try {
     if (!creating.value) {
       const result = await getBusinessTrip(route.params.id)
       if (current === sequence) trip.value = result
+    } else if (selectEmployee.value) {
+      if (!userStore.hasPermission('business_trip.all', 'create')) {
+        employeesError.value = 'Нет права на создание командировок за сотрудников'
+      } else {
+        employeesLoading.value = true
+        try {
+          const result = await getBusinessTripEmployees()
+          if (current === sequence) employees.value = result
+        } catch {
+          if (current === sequence) employeesError.value = userStore.hasPermission('business_trip', 'create')
+            ? 'Справочник сотрудников недоступен. Доступно создание командировки только за себя.'
+            : 'Справочник сотрудников недоступен. Создание командировки за другого сотрудника временно невозможно.'
+        } finally { if (current === sequence) employeesLoading.value = false }
+      }
     }
   } catch (err) { if (current === sequence) loadError.value = err.message || 'Не удалось загрузить командировку' }
   finally { if (current === sequence) loading.value = false }
@@ -110,8 +143,16 @@ async function save(data) {
   actionError.value = ''
   try {
     if (creating.value) {
-      const created = await createBusinessTrip({ ...data, userId: userStore.user.id })
-      await router.push({ name: 'business-trip', params: { id: created.id } })
+      if (selectEmployee.value && (!userStore.hasPermission('business_trip.all', 'create') || !data.userId || (data.userId !== userStore.user.id && (employeesError.value || employeesLoading.value)))) {
+        throw new Error(employeesError.value || 'Выберите сотрудника и проверьте право на создание командировки')
+      }
+      if (selectEmployee.value && data.userId === userStore.user.id && !userStore.hasPermission('business_trip', 'create')) throw new Error('Нет права на создание командировки за себя')
+      const created = await createBusinessTrip({ ...data, userId: selectEmployee.value ? data.userId : userStore.user.id })
+      submitted = true
+      const canReadCreated = userStore.hasPermission('business_trip', 'read') && (
+        created.userId === userStore.user.id || userStore.hasPermission('business_trip.all', 'read')
+      )
+      await router.push(canReadCreated ? { name: 'business-trip', params: { id: created.id } } : { name: 'business-trips' })
     } else {
       trip.value = await updateBusinessTrip(trip.value.id, data)
       editing.value = false
@@ -120,8 +161,12 @@ async function save(data) {
   } catch (err) { actionError.value = err.message || 'Не удалось сохранить командировку' }
   finally { busy.value = false }
 }
+function goBack() {
+  if (window.history.state?.back) router.back()
+  else router.push({ name: 'business-trips' })
+}
 function cancelEdit() {
-  if (creating.value) router.push({ name: 'business-trips' })
+  if (creating.value) goBack()
   else { editing.value = false; actionError.value = '' }
 }
 function remove() {
@@ -143,7 +188,9 @@ function remove() {
 .trip-page { display: flex; flex-direction: column; gap: 1rem; min-width: 0; }
 .trip-header { display: flex; flex-direction: column; gap: 1rem; }
 .back-link { display: inline-flex; align-items: center; gap: .5rem; align-self: flex-start; color: var(--muted-text); text-decoration: none; font-size: .9rem; }
+button.back-link { border: 0; padding: 0; background: none; font: inherit; font-size: .9rem; cursor: pointer; }
 .back-link:hover { color: var(--accent); }
+.back-link:disabled { opacity: .6; cursor: default; }
 .trip-heading { display: flex; align-items: center; gap: .85rem; }
 .trip-heading-content { min-width: 0; }
 .trip-icon { display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; width: 3rem; height: 3rem; border-radius: var(--border-radius); color: var(--accent); background: var(--muted-accent); font-size: 1.25rem; }

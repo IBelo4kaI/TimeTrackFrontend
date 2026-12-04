@@ -221,8 +221,11 @@ router.beforeEach(async (to) => {
 
   if (!userStore.isLogin) return true // неавторизованных отдельно гейтит App.vue
 
+  const requiredEntity = to.name === 'business-trip-create' && to.query.forEmployee === '1'
+    ? 'business_trip.all'
+    : entity
   if (
-    !userStore.hasPermission(entity, action) &&
+    !userStore.hasPermission(requiredEntity, action) &&
     !(
       to.meta.departmentManagerAccess &&
       userStore.hasPermission('department.manager', 'manage')
