@@ -85,7 +85,7 @@ const legacyMenuItems = [
   { action: 'medical', label: 'Больничный', icon: 'medical' },
   { action: 'decree', label: 'Декрет', icon: 'decree' },
   { action: 'time-off', label: 'Отгул', icon: 'time-off' },
-  { action: 'standardWork', label: 'Рабочий день (8ч)', icon: 'work' },
+  { action: 'standardWork', label: 'Рабочий день', icon: 'work' },
   { action: 'separator2', type: 'separator' },
   { action: 'clear', label: 'Очистить', icon: 'delete', danger: true },
 ]

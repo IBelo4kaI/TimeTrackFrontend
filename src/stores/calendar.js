@@ -486,6 +486,8 @@ export const useCalendarStore = defineStore('calendar', () => {
     workingHours,
     workingDays,
     otherDays,
+    viewedGenderId,
+    viewedIndividualStandard,
     plannedHours,
     effectiveStandardHours,
 

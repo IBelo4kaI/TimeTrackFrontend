@@ -83,7 +83,7 @@ const legacyMenuItems = [
   { action: 'time-off', label: 'Отгул', icon: 'fa-regular fa-user-clock' },
   {
     action: 'standardWork',
-    label: 'Рабочий день (8ч)',
+    label: 'Рабочий день',
     icon: 'fa-regular fa-briefcase',
   },
   // { action: 'separator2', type: 'separator' },

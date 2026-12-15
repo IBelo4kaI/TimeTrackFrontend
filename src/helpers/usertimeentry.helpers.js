@@ -1,4 +1,5 @@
 import { parseDateStartDay } from '@/utils/date.utils'
+import { standardWorkHours } from '@/utils/plannedHours.utils'
 
 const hasEntry = (day) => day.userTimeId && day.userTimeId !== ''
 
@@ -15,11 +16,14 @@ export const createUpdatesObjects = (daysToProcess, config, userId) => {
       ? config.userTimeTypeId
       : day.userTimeTypeId
 
+    const hours =
+      typeof config.hours === 'function' ? config.hours(day) : config.hours
+
     // Формируем базовые данные
     const baseData = {
       dayTypeId: dayTypeId,
       entryDate: parseDateStartDay(day.date),
-      hoursWorked: (config.hours ?? day.hours).toString(),
+      hoursWorked: (hours ?? day.hours).toString(),
       // undefined — оставить как есть, null — сбросить
       workLocation:
         day.isEditType && config.workLocation !== undefined
@@ -85,11 +89,21 @@ export const applyDayAction = async (
     return
   }
 
+  const preholidayTypeId = dayTypesStore.getDayTypeIdByName('preholiday')
   const configs = {
     medical: { type: 'medical', hours: null, workLocation: null },
     decree: { type: 'decree', hours: null, workLocation: null },
     'time-off': { type: 'time-off', hours: null, workLocation: null },
-    standardWork: { type: 'work', hours: 8 },
+    standardWork: {
+      type: 'work',
+      hours: (day) =>
+        standardWorkHours(
+          day,
+          calendarStore.viewedGenderId,
+          calendarStore.viewedIndividualStandard,
+          preholidayTypeId
+        ),
+    },
   }
   const config = configs[action]
   if (!config) return

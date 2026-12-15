@@ -33,6 +33,27 @@ export function dailyNorm(date, genderId, individualStandard, isPreholiday) {
   return isPreholiday ? base - PREHOLIDAY_CUT_HOURS : base
 }
 
+// standardWorkHours — часы для действия контекстного меню «Рабочий день».
+// При индивидуальной норме всегда ставим стандартные 8ч (без пятничного и
+// предпраздничного сокращения); при общей норме — как в dailyNorm (8ч,
+// женщинам в пятницу 6ч, в предпраздничный день -1ч).
+export function standardWorkHours(
+  day,
+  genderId,
+  individualStandard,
+  preholidayTypeId
+) {
+  if (individualStandard?.standardDays || individualStandard?.standardHours) {
+    return DEFAULT_DAILY_HOURS
+  }
+  return dailyNorm(
+    new Date(day.date),
+    genderId,
+    null,
+    isPreholiday(day, preholidayTypeId)
+  )
+}
+
 // plannedMonthHours — сумма по всем дням месяца (см. описание выше).
 // days — calendarStore.calendarDays (date/hours/userTimeId/isWeekend).
 export function plannedMonthHours(
