@@ -37,7 +37,7 @@
       <CardStatistics
         icon="fa-regular fa-notes-medical"
         icon-variant="destructive"
-        :value="formatStats(workerStore.timesheetTotals.medicalDays)"
+        :value="formatStats(workerStore.monthStats.medicalDays)"
         label="Больничные в этом году"
       />
       <CardStatistics
