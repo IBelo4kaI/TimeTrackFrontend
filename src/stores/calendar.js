@@ -1,5 +1,17 @@
-import { getTimesheets, getTimesheetMonth, getTimeEntryHistory, editTimesheetEntries, setTimesheetApproval } from '@/services/timesheets.api'
+import {
+  getTimesheets,
+  getTimesheetMonth,
+  getTimeEntryHistory,
+  editTimesheetEntries,
+  setTimesheetApproval,
+  setTimesheetWeekApproval,
+} from '@/services/timesheets.api'
 import { historyDayKey, historyId } from '@/utils/timeEntryHistory.utils'
+import {
+  findWeekForDate,
+  formatApprovableAt,
+  formatWeekRangeShort,
+} from '@/utils/timesheetWeeks.utils'
 // stores/calendar.store.js
 import { getCalendarDays } from '@/services/calendar.api'
 import {
@@ -22,7 +34,7 @@ import {
   vacationNormHours,
 } from '@/utils/plannedHours.utils'
 import { defineStore } from 'pinia'
-import { computed, ref, shallowRef, watch } from 'vue'
+import { computed, ref, shallowRef } from 'vue'
 import {
   generateNextMonthDays,
   generatePrevMonthDays,
@@ -59,52 +71,177 @@ export const useCalendarStore = defineStore('calendar', () => {
   const employeesError = ref('')
   const mutationPending = ref(false)
   const approvalPending = ref(false)
+  const pendingWeeks = ref(new Set())
   let loadedContext = ''
-  const contextKey = () => `${selectedUserId.value}:${currentDate.value.getFullYear()}-${currentDate.value.getMonth() + 1}`
+  const contextKey = () =>
+    `${selectedUserId.value}:${currentDate.value.getFullYear()}-${currentDate.value.getMonth() + 1}`
 
   const userStore = useUserStore()
   const dayTypesStore = useDayTypesStore()
 
-  const canSelectEmployees = computed(() => userStore.hasPermission('calendar.all', 'read')
-    || (employeesReady.value && userStore.hasPermission('department.manager', 'manage')))
+  const canSelectEmployees = computed(
+    () =>
+      userStore.hasPermission('calendar.all', 'read') ||
+      (employeesReady.value &&
+        userStore.hasPermission('department.manager', 'manage'))
+  )
   const employeeOptions = computed(() => {
     if (userStore.hasPermission('calendar.all', 'read')) return userStore.usersAll
     const own = userStore.user
     const options = new Map(own?.id ? [[own.id, own]] : [])
-    if (employeesReady.value && userStore.hasPermission('department.manager', 'manage')) {
+    if (
+      employeesReady.value &&
+      userStore.hasPermission('department.manager', 'manage')
+    ) {
       for (const row of employeeRows.value) {
-        if (!options.has(row.userId)) options.set(row.userId, {
-          id: row.userId, name: row.name, surname: row.surname, patronymic: row.patronymic,
-        })
+        if (!options.has(row.userId))
+          options.set(row.userId, {
+            id: row.userId,
+            name: row.name,
+            surname: row.surname,
+            patronymic: row.patronymic,
+          })
       }
     }
     return [...options.values()]
   })
 
-  const foreignCalendar = computed(() => selectedUserId.value && selectedUserId.value !== userStore.user?.id)
-  const managerOperation = (action) => foreignCalendar.value
-    && userStore.hasPermission('department.manager', 'manage')
-    && !userStore.hasPermission('calendar.all', action)
+  const foreignCalendar = computed(
+    () => selectedUserId.value && selectedUserId.value !== userStore.user?.id
+  )
+  const managerOperation = (action) =>
+    foreignCalendar.value &&
+    userStore.hasPermission('department.manager', 'manage') &&
+    !userStore.hasPermission('calendar.all', action)
   const isManagerCalendar = computed(() => managerOperation('edit'))
-  const canApprove = computed(() => !isLoading.value && loadedContext === contextKey()
-    && scopeRow.value?.userId === selectedUserId.value && scopeRow.value?.canApprove === true
-    && scopeRow.value?.year === currentDate.value.getFullYear()
-    && scopeRow.value?.month === currentDate.value.getMonth() + 1
-    && monthState.value?.userId === selectedUserId.value
-    && monthState.value?.year === currentDate.value.getFullYear()
-    && monthState.value?.month === currentDate.value.getMonth() + 1
-    && Number.isSafeInteger(monthState.value?.revision) && monthState.value.revision >= 0)
-  const approvedMonthEditError = (action) => {
-    const state = monthState.value
-    if (selectedUserId.value !== userStore.user?.id || state?.userId !== selectedUserId.value
-      || state?.year !== currentDate.value.getFullYear() || state?.month !== currentDate.value.getMonth() + 1
-      || state?.status !== 'approved' || userStore.hasPermission('calendar.all', action)) return ''
-    return 'Табель подтверждён. Для изменения обратитесь к руководителю или администратору.'
+
+  const isMonthStateFresh = computed(
+    () =>
+      monthState.value?.userId === selectedUserId.value &&
+      monthState.value?.year === currentDate.value.getFullYear() &&
+      monthState.value?.month === currentDate.value.getMonth() + 1
+  )
+
+  const monthWeeks = computed(() =>
+    isMonthStateFresh.value && Array.isArray(monthState.value?.weeks)
+      ? monthState.value.weeks
+      : []
+  )
+
+  const weekForDay = (date) => findWeekForDate(monthWeeks.value, date)
+
+  const isDayApproved = (date) =>
+    monthState.value?.requiresApproval !== false &&
+    weekForDay(date)?.status === 'approved'
+
+  const canApprove = computed(() => {
+    if (
+      isLoading.value ||
+      loadedContext !== contextKey() ||
+      !isMonthStateFresh.value ||
+      monthState.value?.requiresApproval === false ||
+      !monthWeeks.value.length
+    ) {
+      return false
+    }
+    const scopeMatches =
+      scopeRow.value?.userId === selectedUserId.value &&
+      scopeRow.value?.year === currentDate.value.getFullYear() &&
+      scopeRow.value?.month === currentDate.value.getMonth() + 1
+    return scopeMatches
+      ? scopeRow.value?.canApprove === true
+      : monthState.value?.canApprove === true
+  })
+
+  const canApproveEarly = computed(
+    () =>
+      monthState.value?.canApproveEarly === true ||
+      scopeRow.value?.canApproveEarly === true
+  )
+
+  const approvedDayEditError = (date, action = 'edit') => {
+    if (
+      !isMonthStateFresh.value ||
+      selectedUserId.value !== userStore.user?.id ||
+      monthState.value?.requiresApproval === false ||
+      userStore.hasPermission('calendar.all', action)
+    ) {
+      return ''
+    }
+    const week = weekForDay(date)
+    if (week?.status !== 'approved') return ''
+    const range = formatWeekRangeShort(week.weekStart, week.weekEnd)
+    return `Неделя табеля (${range}) подтверждена. Редактирование сотрудником запрещено.`
   }
-  const employeeMonthLocked = computed(() => ['create', 'edit', 'delete'].every((action) => !!approvedMonthEditError(action)))
+
+  const isDayLocked = (date) =>
+    ['create', 'edit', 'delete'].every(
+      (action) => !!approvedDayEditError(date, action)
+    )
+
+  const daysLockError = (days, action = 'edit') => {
+    const list = Array.isArray(days) ? days : days ? [days] : []
+    if (!list.length) return ''
+    const lockedRanges = []
+    const seen = new Set()
+    for (const item of list) {
+      const rawDate =
+        item && typeof item === 'object' && !(item instanceof Date)
+          ? item.date ?? item.entryDate
+          : item
+      const err = approvedDayEditError(rawDate, action)
+      if (!err) continue
+      const week = weekForDay(rawDate)
+      if (week && !seen.has(week.weekStart)) {
+        seen.add(week.weekStart)
+        lockedRanges.push(formatWeekRangeShort(week.weekStart, week.weekEnd))
+      } else if (!week) {
+        return err
+      }
+    }
+    if (!lockedRanges.length) return ''
+    if (list.length === 1 && lockedRanges.length === 1) {
+      return `Неделя табеля (${lockedRanges[0]}) подтверждена. Редактирование сотрудником запрещено.`
+    }
+    return lockedRanges.length === 1
+      ? `Выбранный диапазон затрагивает подтверждённую неделю (${lockedRanges[0]}). Редактирование сотрудником запрещено.`
+      : `Выбранный диапазон затрагивает подтверждённые недели (${lockedRanges.join(', ')}). Редактирование сотрудником запрещено.`
+  }
+
+  const hasAnyLockedWeek = computed(() =>
+    monthWeeks.value.some((week) => isDayLocked(week.weekStart))
+  )
+
+  const allWeeksLocked = computed(
+    () =>
+      monthWeeks.value.length > 0 &&
+      monthWeeks.value.every((week) => isDayLocked(week.weekStart))
+  )
+
+  const approverName = (id) => {
+    if (!id) return ''
+    const author =
+      userStore.user?.id === id
+        ? userStore.user
+        : employeeRows.value.find((row) => row.userId === id) ??
+          userStore.usersAll.find((user) => user.id === id)
+    return author
+      ? [author.surname, author.name, author.patronymic].filter(Boolean).join(' ') || id
+      : id
+  }
+
+  const isWeekPending = (weekStart) =>
+    approvalPending.value || pendingWeeks.value.has(weekStart)
+
   const canViewTimeHistory = computed(() => {
-    if (!selectedUserId.value || isLoading.value || !historyReady.value || historyError.value
-      || loadedContext !== contextKey()) return false
+    if (
+      !selectedUserId.value ||
+      isLoading.value ||
+      !historyReady.value ||
+      historyError.value ||
+      loadedContext !== contextKey()
+    )
+      return false
     if (userStore.hasPermission('calendar.all', 'read')) return true
     if (!userStore.hasPermission('department.manager', 'manage')) return false
     return foreignCalendar.value
@@ -112,17 +249,46 @@ export const useCalendarStore = defineStore('calendar', () => {
       : employeesReady.value
   })
   const canViewManagerChangeMark = computed(() => {
-    if (!selectedUserId.value || isLoading.value || !historyReady.value || historyError.value
-      || loadedContext !== contextKey()) return false
+    if (
+      !selectedUserId.value ||
+      isLoading.value ||
+      !historyReady.value ||
+      historyError.value ||
+      loadedContext !== contextKey()
+    )
+      return false
     return selectedUserId.value === userStore.user?.id || canViewTimeHistory.value
   })
-  const historyForDay = (date) => timeHistory.value.filter((event) => historyDayKey(event.entryDate) === historyDayKey(date))
-  const managerChangedDay = (date) => historyForDay(date).some((event) => event.actorType === 'manager')
+  const historyForDay = (date) =>
+    timeHistory.value.filter(
+      (event) => historyDayKey(event.entryDate) === historyDayKey(date)
+    )
+  const managerChangedDay = (date) =>
+    historyForDay(date).some((event) => event.actorType === 'manager')
   const managerDayError = (day) => {
-    if (loadedContext !== contextKey() || isLoading.value || mutationPending.value || !historyReady.value || scopeRow.value?.canEdit !== true) return 'Не подтверждены права или не загружена история. Обновите календарь.'
-    if (day.userTimeId && day.userTimeTypeId !== dayTypesStore.getDayTypeIdByName('work')) return 'Руководитель может изменять только рабочие записи.'
-    if (day.userTimeId && historyForDay(day.date).some((event) => historyId(event.entryId) === day.userTimeId
-      && (event.actorType === 'system' || ['vacation', 'sick_leave'].includes(event.source)))) return 'Этой записью управляет кадровый или системный процесс.'
+    if (
+      loadedContext !== contextKey() ||
+      isLoading.value ||
+      mutationPending.value ||
+      !historyReady.value ||
+      scopeRow.value?.canEdit !== true
+    )
+      return 'Не подтверждены права или не загружена история. Обновите календарь.'
+    if (
+      day.userTimeId &&
+      day.userTimeTypeId !== dayTypesStore.getDayTypeIdByName('work')
+    )
+      return 'Руководитель может изменять только рабочие записи.'
+    if (
+      day.userTimeId &&
+      historyForDay(day.date).some(
+        (event) =>
+          historyId(event.entryId) === day.userTimeId &&
+          (event.actorType === 'system' ||
+            ['vacation', 'sick_leave'].includes(event.source))
+      )
+    )
+      return 'Этой записью управляет кадровый или системный процесс.'
     return ''
   }
 
@@ -194,35 +360,68 @@ export const useCalendarStore = defineStore('calendar', () => {
     const last = lastDateOfMonth.value
 
     try {
-      const [result, stats, standards, history, state, scope] = await Promise.all([
-        userId ? getCalendarDays(month, year, userId) : Promise.resolve({ days: [] }),
-        // Статистика вторична — её сбой не должен прятать сам календарь
-        userId ? fetchStatistics(userId, month, year).catch(() => null) : Promise.resolve(null),
-        userId ? fetchIndividualStandards(userId, year) : Promise.resolve([]),
-        userId ? getTimeEntryHistory(userId, year, month).then((rows) => ({ rows })).catch(() => null) : Promise.resolve({ rows: [] }),
-        userId ? getTimesheetMonth(userId, year, month).catch(() => null) : Promise.resolve(null),
-        (userStore.hasPermission('department.manager', 'manage') || userStore.hasPermission('timesheet.all', 'approve'))
-          ? getTimesheets(year, month, { timeout: 10000 }).then((rows) => ({ rows })).catch(() => ({ rows: null }))
-          : Promise.resolve({ rows: [] }),
-      ])
+      const [result, stats, standards, history, state, scope] =
+        await Promise.all([
+          userId
+            ? getCalendarDays(month, year, userId)
+            : Promise.resolve({ days: [] }),
+          // Статистика вторична — её сбой не должен прятать сам календарь
+          userId
+            ? fetchStatistics(userId, month, year).catch(() => null)
+            : Promise.resolve(null),
+          userId ? fetchIndividualStandards(userId, year) : Promise.resolve([]),
+          userId
+            ? getTimeEntryHistory(userId, year, month)
+                .then((rows) => ({ rows }))
+                .catch(() => null)
+            : Promise.resolve({ rows: [] }),
+          userId
+            ? getTimesheetMonth(userId, year, month).catch(() => null)
+            : Promise.resolve(null),
+          userStore.hasPermission('department.manager', 'manage') ||
+          userStore.hasPermission('timesheet.all', 'approve')
+            ? getTimesheets(year, month, null, { timeout: 10000 })
+                .then((rows) => ({ rows }))
+                .catch(() => ({ rows: null }))
+            : Promise.resolve({ rows: [] }),
+        ])
       if (seq !== fetchSeq || context !== contextKey()) return
 
-      if (!Array.isArray(result?.days)) throw new Error('Некорректный ответ календаря')
-      data.value = result.days.map((day) => ({ ...day, businessTrips: day.businessTrips ?? [] }))
+      if (!Array.isArray(result?.days))
+        throw new Error('Некорректный ответ календаря')
+      data.value = result.days.map((day) => ({
+        ...day,
+        businessTrips: day.businessTrips ?? [],
+      }))
       prevMonthDays.value = userId ? generatePrevMonthDays(first) : []
       nextMonthDays.value = userId ? generateNextMonthDays(last) : []
-      statsData.value = stats ?? (Array.isArray(scope?.rows) ? scope.rows.find((row) => row?.userId === userId)?.statistics : null) ?? null
+      statsData.value =
+        stats ??
+        (Array.isArray(scope?.rows)
+          ? scope.rows.find((row) => row?.userId === userId)?.statistics
+          : null) ??
+        null
       individualStandards.value = standards
       historyReady.value = Array.isArray(history?.rows)
       timeHistory.value = historyReady.value ? history.rows : []
-      historyError.value = historyReady.value ? '' : 'Не удалось загрузить историю изменений. Пометки могут быть недоступны.'
+      historyError.value = historyReady.value
+        ? ''
+        : 'Не удалось загрузить историю изменений. Пометки могут быть недоступны.'
       monthState.value = state
-      const validScope = Array.isArray(scope?.rows) && scope.rows.every((row) => typeof row?.userId === 'string' && row.userId)
+      const validScope =
+        Array.isArray(scope?.rows) &&
+        scope.rows.every((row) => typeof row?.userId === 'string' && row.userId)
       employeeRows.value = validScope ? scope.rows : []
       employeesReady.value = validScope
-      if (!validScope && userStore.hasPermission('department.manager', 'manage')
-        && !userStore.hasPermission('calendar.all', 'read')) employeesError.value = 'Не удалось загрузить доступных сотрудников. Обновите данные.'
-      scopeRow.value = employeeRows.value.find((row) => row.userId === userId) ?? null
+      if (
+        !validScope &&
+        userStore.hasPermission('department.manager', 'manage') &&
+        !userStore.hasPermission('calendar.all', 'read')
+      )
+        employeesError.value =
+          'Не удалось загрузить доступных сотрудников. Обновите данные.'
+      scopeRow.value =
+        employeeRows.value.find((row) => row.userId === userId) ?? null
       loadedContext = context
     } catch (error) {
       if (seq !== fetchSeq || context !== contextKey()) return
@@ -238,42 +437,234 @@ export const useCalendarStore = defineStore('calendar', () => {
     }
   }
 
-  const setApproval = async (approve, allowIncompleteMonth = false) => {
-    if (!canApprove.value || approvalPending.value || mutationPending.value) return
+  const refreshTimesheetState = async () => {
     const context = contextKey()
     const userId = selectedUserId.value
-    const year = currentDate.value.getFullYear(), month = currentDate.value.getMonth() + 1
-    const revision = monthState.value.revision
+    const year = currentDate.value.getFullYear()
+    const month = currentDate.value.getMonth() + 1
+    if (!userId) return
+    try {
+      const [state, scope] = await Promise.all([
+        getTimesheetMonth(userId, year, month).catch(() => null),
+        userStore.hasPermission('department.manager', 'manage') ||
+        userStore.hasPermission('timesheet.all', 'approve')
+          ? getTimesheets(year, month, null, { timeout: 10000 })
+              .then((rows) => ({ rows }))
+              .catch(() => ({ rows: null }))
+          : Promise.resolve({ rows: [] }),
+      ])
+      if (context !== contextKey()) return
+      if (state) monthState.value = state
+      if (Array.isArray(scope?.rows)) {
+        employeeRows.value = scope.rows
+        scopeRow.value = scope.rows.find((row) => row.userId === userId) ?? null
+      }
+    } catch {
+      await initialFetch()
+    }
+  }
+
+  const setWeekApproval = async (
+    weekStart,
+    approve,
+    allowIncompleteWeek = false
+  ) => {
+    if (
+      !canApprove.value ||
+      approvalPending.value ||
+      pendingWeeks.value.has(weekStart) ||
+      mutationPending.value
+    )
+      return
+    const week = monthWeeks.value.find((w) => w.weekStart === weekStart)
+    if (!week || !Number.isSafeInteger(week.revision) || week.revision < 0)
+      return
+
+    const context = contextKey()
+    const userId = selectedUserId.value
+    const year = currentDate.value.getFullYear()
+    const month = currentDate.value.getMonth() + 1
+    const revision = week.revision
+    const range = formatWeekRangeShort(week.weekStart, week.weekEnd)
     const notifications = useNotificationStore()
-    if (approve && monthState.value.monthComplete !== true) {
-      if (monthState.value.canApproveEarly !== true) {
-        notifications.addNotification('Месяц ещё не завершён. Подтверждение доступно с начала следующего месяца.', 'warning')
+
+    if (approve && week.approvable !== true) {
+      const opensText = formatApprovableAt(week.approvableAt)
+      if (!canApproveEarly.value) {
+        notifications.addNotification(
+          opensText
+            ? `Неделя ${range} ещё не завершена. Подтверждение откроется ${opensText}.`
+            : `Неделя ${range} ещё не завершена.`,
+          'warning'
+        )
         return
       }
-      if (!allowIncompleteMonth) {
+      if (!allowIncompleteWeek) {
+        const prompt = opensText
+          ? `Неделя ${range} ещё не завершена (откроется ${opensText}). Подтвердить досрочно?`
+          : `Неделя ${range} ещё не завершена. Подтвердить досрочно?`
         useConfirmModal().open(() => {
-          if (context !== contextKey() || revision !== monthState.value?.revision) {
-            notifications.addNotification('Табель изменился. Проверьте актуальные данные перед подтверждением.', 'warning')
+          const actual = monthWeeks.value.find((w) => w.weekStart === weekStart)
+          if (context !== contextKey() || actual?.revision !== revision) {
+            notifications.addNotification(
+              'Данные недели изменились. Проверьте актуальные данные перед подтверждением.',
+              'warning'
+            )
             return
           }
-          return setApproval(approve, true)
-        }, 'Месяц ещё не завершён. Подтвердить табель досрочно?')
+          return setWeekApproval(weekStart, approve, true)
+        }, prompt)
         return
       }
     }
-    approvalPending.value = true
+
+    const nextPending = new Set(pendingWeeks.value)
+    nextPending.add(weekStart)
+    pendingWeeks.value = nextPending
     try {
-      await setTimesheetApproval(userId, year, month, revision, approve, allowIncompleteMonth)
-      notifications.addNotification(approve ? 'Табель подтверждён' : 'Подтверждение табеля снято', 'success')
+      const updated = await setTimesheetWeekApproval(
+        userId,
+        year,
+        month,
+        weekStart,
+        revision,
+        approve,
+        allowIncompleteWeek
+      )
+      if (context === contextKey() && updated) {
+        monthState.value = updated
+      }
+      notifications.addNotification(
+        approve
+          ? `Неделя ${range} подтверждена`
+          : `Подтверждение недели ${range} снято`,
+        'success'
+      )
     } catch (error) {
       if (error.response?.status === 409) {
-        notifications.addNotification('Табель изменился. Проверьте актуальные данные перед повторным подтверждением.', 'warning')
+        notifications.addNotification(
+          'Данные недели изменились. Проверьте актуальные данные перед повторным подтверждением.',
+          'warning'
+        )
       } else {
-        notifications.addNotification(error.message || 'Не удалось сохранить подтверждение табеля', 'error')
+        notifications.addNotification(
+          error.message || 'Не удалось сохранить подтверждение недели',
+          'error'
+        )
       }
     } finally {
       try {
-        if (context === contextKey()) await initialFetch()
+        if (context === contextKey()) await refreshTimesheetState()
+      } finally {
+        const cleaned = new Set(pendingWeeks.value)
+        cleaned.delete(weekStart)
+        pendingWeeks.value = cleaned
+      }
+    }
+  }
+
+  const setApproval = async (approve, allowIncompleteWeek = false) => {
+    if (!canApprove.value || approvalPending.value || mutationPending.value)
+      return
+    const context = contextKey()
+    const userId = selectedUserId.value
+    const year = currentDate.value.getFullYear()
+    const month = currentDate.value.getMonth() + 1
+    const notifications = useNotificationStore()
+
+    let targetWeeks = []
+    if (approve) {
+      const approvablePending = monthWeeks.value.filter(
+        (w) => w.status !== 'approved' && w.approvable
+      )
+      const incompletePending = monthWeeks.value.filter(
+        (w) => w.status !== 'approved' && !w.approvable
+      )
+
+      if (allowIncompleteWeek) {
+        targetWeeks = [...approvablePending, ...incompletePending]
+      } else if (approvablePending.length > 0) {
+        targetWeeks = approvablePending
+      } else if (incompletePending.length > 0) {
+        if (!canApproveEarly.value) {
+          const opensText = formatApprovableAt(incompletePending[0].approvableAt)
+          notifications.addNotification(
+            opensText
+              ? `Нет доступных для подтверждения недель. Ближайшая откроется ${opensText}.`
+              : 'Нет доступных для подтверждения недель.',
+            'warning'
+          )
+          return
+        }
+        const snapshot = Object.fromEntries(
+          incompletePending.map((w) => [w.weekStart, w.revision])
+        )
+        useConfirmModal().open(() => {
+          const changed =
+            context !== contextKey() ||
+            incompletePending.some((w) => {
+              const actual = monthWeeks.value.find(
+                (item) => item.weekStart === w.weekStart
+              )
+              return actual?.revision !== snapshot[w.weekStart]
+            })
+          if (changed) {
+            notifications.addNotification(
+              'Табель изменился. Проверьте актуальные данные перед подтверждением.',
+              'warning'
+            )
+            return
+          }
+          return setApproval(true, true)
+        }, `Незавершённые недели месяца (${incompletePending.length} нед.) ещё не открыты. Подтвердить их досрочно?`)
+        return
+      }
+    } else {
+      targetWeeks = monthWeeks.value.filter((w) => w.status === 'approved')
+    }
+
+    if (!targetWeeks.length) return
+
+    const expectedRevisions = Object.fromEntries(
+      targetWeeks.map((w) => [w.weekStart, w.revision])
+    )
+
+    approvalPending.value = true
+    try {
+      const updated = await setTimesheetApproval(
+        userId,
+        year,
+        month,
+        expectedRevisions,
+        approve,
+        allowIncompleteWeek
+      )
+      if (context === contextKey() && updated) {
+        monthState.value = updated
+      }
+      notifications.addNotification(
+        approve
+          ? targetWeeks.length === monthWeeks.value.length
+            ? 'Все недели месяца подтверждены'
+            : `Подтверждено недель: ${targetWeeks.length}`
+          : 'Подтверждение снято со всех недель месяца',
+        'success'
+      )
+    } catch (error) {
+      if (error.response?.status === 409) {
+        notifications.addNotification(
+          'Табель изменился. Проверьте актуальные данные перед повторным подтверждением.',
+          'warning'
+        )
+      } else {
+        notifications.addNotification(
+          error.message || 'Не удалось сохранить подтверждение табеля',
+          'error'
+        )
+      }
+    } finally {
+      try {
+        if (context === contextKey()) await refreshTimesheetState()
       } finally {
         approvalPending.value = false
       }
@@ -303,24 +694,50 @@ export const useCalendarStore = defineStore('calendar', () => {
 
   const managerWrite = async (userId, operation, entities, comment) => {
     const reason = (comment ?? '').trim()
-    if (!reason || [...reason].length > 4000) throw new Error('Укажите причину изменения: от 1 до 4000 символов.')
-    if (loadedContext !== contextKey() || mutationPending.value || isLoading.value || userId !== selectedUserId.value || !historyReady.value || scopeRow.value?.canEdit !== true) throw new Error('Обновите календарь перед изменением.')
-    const month = currentMonth.value, year = currentYear.value
+    if (!reason || [...reason].length > 4000)
+      throw new Error('Укажите причину изменения: от 1 до 4000 символов.')
+    if (
+      loadedContext !== contextKey() ||
+      mutationPending.value ||
+      isLoading.value ||
+      userId !== selectedUserId.value ||
+      !historyReady.value ||
+      scopeRow.value?.canEdit !== true
+    )
+      throw new Error('Обновите календарь перед изменением.')
+    const month = currentMonth.value
+    const year = currentYear.value
     const workId = dayTypesStore.getDayTypeIdByName('work')
     for (const entity of entities) {
-      const day = data.value.find((item) => historyDayKey(item.date) === historyDayKey(entity.entryDate))
-      if (!day || managerDayError(day)) throw new Error(day ? managerDayError(day) : 'Дата не принадлежит загруженному месяцу.')
-      if (operation !== 'delete' && entity.dayTypeId !== workId) throw new Error('Руководитель может записывать только тип work.')
+      const day = data.value.find(
+        (item) => historyDayKey(item.date) === historyDayKey(entity.entryDate)
+      )
+      if (!day || managerDayError(day))
+        throw new Error(
+          day
+            ? managerDayError(day)
+            : 'Дата не принадлежит загруженному месяцу.'
+        )
+      if (operation !== 'delete' && entity.dayTypeId !== workId)
+        throw new Error('Руководитель может записывать только тип work.')
     }
     mutationPending.value = true
     try {
       await editTimesheetEntries(userId, year, month, operation, entities, reason)
     } catch (error) {
-      useNotificationStore().addNotification(error.message || 'Не удалось изменить время', 'error')
+      useNotificationStore().addNotification(
+        error.message || 'Не удалось изменить время',
+        'error'
+      )
       throw error
     } finally {
       try {
-        if (userId === selectedUserId.value && month === currentMonth.value && year === currentYear.value) await initialFetch()
+        if (
+          userId === selectedUserId.value &&
+          month === currentMonth.value &&
+          year === currentYear.value
+        )
+          await initialFetch()
       } finally {
         mutationPending.value = false
       }
@@ -328,30 +745,55 @@ export const useCalendarStore = defineStore('calendar', () => {
   }
 
   const updateDay = async (daysUpdate, daysCreate, comment) => {
-    const locked = (daysUpdate.entities.length && approvedMonthEditError('edit'))
-      || (daysCreate.entities.length && approvedMonthEditError('create'))
+    const locked =
+      (daysUpdate.entities.length &&
+        daysLockError(daysUpdate.entities, 'edit')) ||
+      (daysCreate.entities.length &&
+        daysLockError(daysCreate.entities, 'create'))
     if (locked) throw new Error(locked)
-    if ((managerOperation('edit') && daysUpdate.entities.length) || (managerOperation('create') && daysCreate.entities.length)) {
-      if (daysUpdate.entities.length && daysCreate.entities.length) throw new Error('Выберите отдельно новые дни или существующие записи.')
+    if (
+      (managerOperation('edit') && daysUpdate.entities.length) ||
+      (managerOperation('create') && daysCreate.entities.length)
+    ) {
+      if (daysUpdate.entities.length && daysCreate.entities.length)
+        throw new Error(
+          'Выберите отдельно новые дни или существующие записи.'
+        )
       const updating = daysUpdate.entities.length > 0
       const batch = updating ? daysUpdate : daysCreate
-      return managerWrite(batch.userId, updating ? 'update' : 'create', batch.entities, comment)
+      return managerWrite(
+        batch.userId,
+        updating ? 'update' : 'create',
+        batch.entities,
+        comment
+      )
     }
     if (!daysUpdate.entities.length && !daysCreate.entities.length) return
     const context = contextKey()
     try {
-      if (daysUpdate.entities.length > 0) await updateUserTimeEntry(daysUpdate)
-      if (daysCreate.entities.length > 0) await createUserTimeEntry(daysCreate)
+      if (daysUpdate.entities.length > 0) {
+        await updateUserTimeEntry(daysUpdate)
+      }
+      if (daysCreate.entities.length > 0) {
+        await createUserTimeEntry(daysCreate)
+      }
     } finally {
       if (context === contextKey()) await initialFetch()
     }
   }
 
   const deleteDay = async (daysDelete, comment) => {
-    const locked = approvedMonthEditError('delete')
-    if (daysDelete.entryDate.length && locked) throw new Error(locked)
+    const locked =
+      daysDelete.entryDate.length &&
+      daysLockError(daysDelete.entryDate, 'delete')
+    if (locked) throw new Error(locked)
     if (managerOperation('delete') && daysDelete.entryDate.length) {
-      return managerWrite(daysDelete.userId, 'delete', daysDelete.entryDate.map((entryDate) => ({ entryDate })), comment)
+      return managerWrite(
+        daysDelete.userId,
+        'delete',
+        daysDelete.entryDate.map((entryDate) => ({ entryDate })),
+        comment
+      )
     }
     if (!daysDelete.entryDate.length) return
     const context = contextKey()
@@ -383,10 +825,6 @@ export const useCalendarStore = defineStore('calendar', () => {
       : { totalWorkDays: 0, standardWorkDays: 0 }
   )
 
-  // selectedUser не всегда синхронизирован с selectedUserId (например, при
-  // выборе другого сотрудника через Autocomplete в ControlsCalendar — тот
-  // меняет только selectedUserId) — тут разрешаем реального просматриваемого
-  // пользователя один раз, для plannedHours/effectiveStandardHours ниже.
   const viewedUser = computed(() =>
     selectedUser.value?.id === selectedUserId.value
       ? selectedUser.value
@@ -395,19 +833,12 @@ export const useCalendarStore = defineStore('calendar', () => {
 
   const viewedGenderId = computed(() => parseGenderId(viewedUser.value))
 
-  // По месяцу И полу: форма настроек заводит на сотрудника обе гендерные
-  // строки на месяц (см. StandardSettings.vue) — без фильтра по полу можно
-  // случайно подхватить не ту, если заполнены обе.
   const viewedIndividualStandard = computed(() =>
     individualStandards.value.find(
       (s) => s.month === currentMonth.value && s.gender === viewedGenderId.value
     )
   )
 
-  // Плановое кол-во часов за месяц: уже отработано (факт по дням с
-  // отметкой) + плановая отработка (норма по дням без отметки) — см.
-  // utils/plannedHours.utils.js. null, если пол просматриваемого
-  // сотрудника неизвестен (норму посчитать не из чего).
   const plannedHours = computed(() => {
     if (!viewedGenderId.value) return null
     return plannedMonthHours(
@@ -418,9 +849,6 @@ export const useCalendarStore = defineStore('calendar', () => {
     )
   })
 
-  // Норма месяца (с бэка) за вычетом нормы дней отпуска — иначе отпуск
-  // всегда считался бы недоработкой в "Недоработка/Переработка" на
-  // странице календаря, хотя остальные дни отработаны как надо.
   const effectiveStandardHours = computed(() => {
     const standard = workingHours.value.standardHours
     if (!viewedGenderId.value) return standard
@@ -470,11 +898,38 @@ export const useCalendarStore = defineStore('calendar', () => {
     individualStandards,
     selectedUserId,
     selectedUser,
-    canSelectEmployees, employeeOptions, employeesError,
+    canSelectEmployees,
+    employeeOptions,
+    employeesError,
     hoveredBirthday,
-    timeHistory, historyReady, historyError, monthState, isManagerCalendar, mutationPending,
-    canApprove, approvalPending, setApproval, approvedMonthEditError, employeeMonthLocked,
-    managerOperation, managerDayError, historyForDay, managerChangedDay, canViewTimeHistory, canViewManagerChangeMark,
+    timeHistory,
+    historyReady,
+    historyError,
+    monthState,
+    monthWeeks,
+    isManagerCalendar,
+    mutationPending,
+    canApprove,
+    canApproveEarly,
+    approvalPending,
+    pendingWeeks,
+    isWeekPending,
+    setApproval,
+    setWeekApproval,
+    weekForDay,
+    isDayApproved,
+    approvedDayEditError,
+    isDayLocked,
+    daysLockError,
+    hasAnyLockedWeek,
+    allWeeksLocked,
+    approverName,
+    managerOperation,
+    managerDayError,
+    historyForDay,
+    managerChangedDay,
+    canViewTimeHistory,
+    canViewManagerChangeMark,
 
     // Computed
     currentMonth,

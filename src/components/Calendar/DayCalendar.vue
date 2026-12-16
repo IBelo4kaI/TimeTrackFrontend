@@ -5,6 +5,8 @@
       { 'day-selected': isSelected },
       { 'day-weekend': day.isWeekend },
       { 'day-birthday-hovered': isBirthdayHovered },
+      { 'day-week-approved': isWeekApproved },
+      { 'day-locked': isDayLocked },
     ]"
     :style="dayStyle"
     @mousedown="handleMouseDown"
@@ -15,6 +17,13 @@
     <div class="day-header">
       <span class="day-number">
         {{ dayDate.getDate() }}
+      </span>
+      <span
+        v-if="isDayLocked"
+        class="day-lock"
+        v-tooltip="'Неделя подтверждена. Редактирование запрещено'"
+      >
+        <i class="fa-regular fa-lock"></i>
       </span>
       <!-- <div class="day-birthdays" v-if="birthdays.length > 0">
         <span class="day-number day-birthday" v-for="birthday in birthdays">
@@ -142,6 +151,8 @@ const isBirthdayHovered = computed(
 )
 
 const locationIcon = computed(() => WORK_LOCATIONS[day.workLocation])
+const isWeekApproved = computed(() => calendarStore.isDayApproved(day.date))
+const isDayLocked = computed(() => calendarStore.isDayLocked(day.date))
 
 const handleMouseDown = (event) => {
   // if (!day.isCurrentMonth) return;
@@ -196,7 +207,7 @@ const dayStyle = computed(() => {
   transition: all 0.3s ease;
 }
 
-.day:hover {
+.day:not(.day-locked):hover {
   --border-color: var(--accent);
 }
 
@@ -206,6 +217,24 @@ const dayStyle = computed(() => {
 
 .day-selected {
   --border-color: var(--accent);
+}
+
+.day-week-approved .day-number {
+  color: var(--success);
+}
+
+.day-locked {
+  cursor: default;
+}
+
+.day-lock {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 0.78rem;
+  color: var(--success);
+  opacity: 0.9;
+  margin-right: auto;
 }
 
 .day-birthday-hovered {

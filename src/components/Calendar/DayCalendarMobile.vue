@@ -5,6 +5,8 @@
       'day',
       { 'day-selected': isSelected },
       { 'day-weekend': day.isWeekend },
+      { 'day-week-approved': isWeekApproved },
+      { 'day-locked': isDayLocked },
     ]"
     @touchstart="handleMouseDown"
     @touchmove="handleMouseEnter"
@@ -13,6 +15,11 @@
     <span class="day-number">
       {{ dayDate.getDate() }}
     </span>
+    <i
+      v-if="isDayLocked"
+      class="fa-regular fa-lock day-lock"
+      title="Неделя подтверждена"
+    ></i>
     <span class="day-hours" v-if="day.hours > 0">
       {{ day.hours }}
     </span>
@@ -27,6 +34,7 @@ import BusinessTripMarks from '@/components/BusinessTrip/BusinessTripMarks.vue'
 import { useDayEditorStore } from '@/stores/dayEditor'
 import DayTimeHistoryButton from './DayTimeHistoryButton.vue'
 import { WORK_LOCATIONS } from '@/constants/workLocation.constants'
+import { useCalendarStore } from '@/stores/calendar'
 import { useDayTypesStore } from '@/stores/dayTypes'
 import { useSelectingStore } from '@/stores/selecting'
 import { getContrastColor } from '@/utils/color.utils'
@@ -50,8 +58,11 @@ const dayTypesStore = useDayTypesStore()
 
 const selectingStore = useSelectingStore()
 
+const calendarStore = useCalendarStore()
 const dayDate = computed(() => parseDate(day.date))
 const locationIcon = computed(() => WORK_LOCATIONS[day.workLocation])
+const isWeekApproved = computed(() => calendarStore.isDayApproved(day.date))
+const isDayLocked = computed(() => calendarStore.isDayLocked(day.date))
 const handleMouseDown = (event) => {
   // if (!day.isCurrentMonth) return;
   emit('day-mouse-down', day, event)
@@ -139,6 +150,16 @@ onMounted(() => {
 .day-selected {
   /* background: var(--muted-accent); */
   --border-color: var(--accent) !important;
+}
+
+.day-week-approved .day-number {
+  color: var(--success);
+}
+
+.day-lock {
+  font-size: 0.65rem;
+  color: var(--success);
+  margin-top: 0.1rem;
 }
 
 .day-selected .day-number {

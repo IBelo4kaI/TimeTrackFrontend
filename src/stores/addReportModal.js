@@ -49,12 +49,14 @@ export const useAddReportModalStore = defineStore('add-report-modal', () => {
   const { selectedItems } = storeToRefs(selectingStore)
 
   const open = (day, legacy = false) => {
-    if (calendarStore.employeeMonthLocked) {
-      notificationStore.addNotification('Табель подтверждён. Для правок обратитесь к руководителю или администратору.', 'warning')
-      return
-    }
     if (!legacy && !day && selectedItems.value.size > 1) {
-      void useDayEditorStore().openGroup(Array.from(selectedItems.value))
+      const selectedList = Array.from(selectedItems.value)
+      const locked = calendarStore.daysLockError(selectedList, 'edit')
+      if (locked) {
+        notificationStore.addNotification(locked, 'warning')
+        return
+      }
+      void useDayEditorStore().openGroup(selectedList)
       return
     }
     dayTypesStore.getUserEditTypes()
@@ -100,13 +102,22 @@ export const useAddReportModalStore = defineStore('add-report-modal', () => {
         daysData.value.date.getFullYear()
     }
     const isMultiEdit = selectedItems.value.size > 1
+    const targetDays = isMultiEdit
+      ? Array.from(selectedItems.value)
+      : [daysData.value]
+    const lockedTarget = calendarStore.daysLockError(
+      targetDays,
+      targetDays.some((d) => d.userTimeId) ? 'edit' : 'create'
+    )
+    if (lockedTarget) {
+      notificationStore.addNotification(lockedTarget, 'warning')
+      return
+    }
     if (!isMultiEdit && !legacy) {
       void useDayEditorStore().open(daysData.value)
       return
     }
-    const editedDays = isMultiEdit
-      ? Array.from(selectedItems.value)
-      : [daysData.value]
+    const editedDays = targetDays
     const isUpdate = editedDays.some((d) => d.userTimeId)
 
     const hasMixedLocations =

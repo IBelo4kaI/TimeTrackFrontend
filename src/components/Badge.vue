@@ -24,6 +24,8 @@ watch(
       icon.value = 'fa-regular fa-circle-check'
     } else if (type == 'destruct') {
       icon.value = 'fa-regular fa-circle-xmark'
+    } else {
+      icon.value = null
     }
   },
   { immediate: true }

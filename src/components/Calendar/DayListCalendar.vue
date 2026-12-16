@@ -14,22 +14,30 @@
     <HeaderCalendar />
     <DayCalendarIsntCurrentMonth
       v-if="!calendarStore.isLoading"
-      v-for="_ in prevMonthDays"
+      v-for="(_, idx) in prevMonthDays"
+      :key="`prev-${idx}`"
       @click="selectingStore.clearSelection"
     />
     <DayCalendar
       v-if="!calendarStore.isLoading"
       v-for="day in calendarDays"
+      :key="day.date"
       :day="day"
       :is-selected="selectingStore.isItemSelected(day)"
       @mousedown="selectingHelper.onDayMouseDown(day, $event)"
       @mouseenter="selectingHelper.onDayMouseEnter(day)"
       @contextmenu.prevent="(e) => openCalendarMenu(e, day)"
     />
-    <DayCalendarIsntCurrentMonth v-else v-for="_ in 35" :animate="true" />
+    <DayCalendarIsntCurrentMonth
+      v-else
+      v-for="n in 35"
+      :key="`skel-${n}`"
+      :animate="true"
+    />
     <DayCalendarIsntCurrentMonth
       v-if="!calendarStore.isLoading"
-      v-for="_ in nextMonthDays"
+      v-for="(_, idx) in nextMonthDays"
+      :key="`next-${idx}`"
       @click="selectingStore.clearSelection"
     />
     <ContextMenu />
@@ -41,21 +49,21 @@ import HeaderCalendar from '@/components/Calendar/HeaderCalendar.vue'
 import ContextMenu from '@/components/ContextMenu/ContextMenu.vue'
 import { SelectingHelper } from '@/helpers/selecting.helpers'
 import { useAddReportModalStore } from '@/stores/addReportModal'
-import { computed, watch } from 'vue'
+import { computed, onUnmounted } from 'vue'
 import { applyDayAction } from '@/helpers/usertimeentry.helpers'
 import { useCalendarStore } from '@/stores/calendar'
 import { useContextMenuStore } from '@/stores/contexMenu'
 import { useDayTypesStore } from '@/stores/dayTypes'
+import { useNotificationStore } from '@/stores/notification'
 import { useSelectingStore } from '@/stores/selecting'
 import { parseDate } from '@/utils/date.utils'
 import { storeToRefs } from 'pinia'
-import { onUnmounted } from 'vue'
 import DayCalendar from './DayCalendar.vue'
 import DayCalendarIsntCurrentMonth from './DayCalendarIsntCurrentMonth.vue'
 
 const contextMenuStore = useContextMenuStore()
 const selectingStore = useSelectingStore()
-const { selectedItems } = storeToRefs(selectingStore)
+const notificationStore = useNotificationStore()
 
 const calendarStore = useCalendarStore()
 const { calendarDays, prevMonthDays, nextMonthDays } =
@@ -106,9 +114,14 @@ const menuItems = computed(() =>
 
 // Обработчик действий меню
 const handleContextAction = async (action) => {
-  if (calendarStore.employeeMonthLocked) return
   try {
     const days = Array.from(selectingStore.selectedItems)
+    const lockAction = action === 'clear' ? 'delete' : 'edit'
+    const locked = calendarStore.daysLockError(days, lockAction)
+    if (locked) {
+      notificationStore.addNotification(locked, 'warning')
+      return
+    }
     const managerAction =
       action === 'clear'
         ? calendarStore.managerOperation('delete')
@@ -134,10 +147,16 @@ const handleContextAction = async (action) => {
 
 // Функция открытия меню
 const openCalendarMenu = (event, day) => {
-  if (calendarStore.employeeMonthLocked) {
+  const targetDays = selectingStore.isItemSelected(day)
+    ? Array.from(selectingStore.selectedItems)
+    : [day]
+  const locked = calendarStore.daysLockError(targetDays, 'edit')
+  if (locked) {
     contextMenuStore.contextClose()
+    notificationStore.addNotification(locked, 'warning')
     return
   }
+
   // Проверка перед открытием
   const beforeOpen = (data) => {
     if (!selectingStore.isItemSelected(data.day)) {
@@ -156,10 +175,6 @@ const openCalendarMenu = (event, day) => {
     beforeOpen,
   })
 }
-
-watch(() => calendarStore.employeeMonthLocked, (locked) => {
-  if (locked) contextMenuStore.contextClose()
-}, { immediate: true })
 
 // Настраиваем store для работы с днями календаря
 selectingStore.configure({
@@ -189,7 +204,6 @@ selectingStore.configure({
     for (let i = start.getDate(); i <= end.getDate(); i++) {
       const day = calendarDays.value.find((d) => {
         return parseDate(d.date).getDate() === i
-        // else return false;
       })
       if (day) {
         selectedDays.push(day)
@@ -222,7 +236,6 @@ onUnmounted(() => {
   grid-template-columns: repeat(7, 1fr);
   grid-template-rows: 3rem;
   grid-auto-rows: 1fr;
-  /*border: 0.07rem solid var(--border-color);*/
   gap: calc(var(--padding-secondary) / 2);
   height: 100%;
   border-radius: var(--border-radius);

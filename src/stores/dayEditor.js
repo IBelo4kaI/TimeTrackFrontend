@@ -63,9 +63,12 @@ export const useDayEditorStore = defineStore('day-editor', () => {
   const validation = computed(() => {
     if (!active.value) return ''
     if (!contextMatches()) return 'Вернитесь к исходному сотруднику и месяцу, чтобы сохранить изменения.'
-    const actions = isGroup.value ? groupChanges().map((item) => item.operation === 'update' ? 'edit' : item.operation)
-      : [deleting.value ? 'delete' : active.value.day.userTimeId ? 'edit' : 'create']
-    const locked = actions.map(calendar.approvedMonthEditError).find(Boolean)
+    const locked = isGroup.value
+      ? calendar.daysLockError(days.value, deleting.value ? 'delete' : 'edit')
+      : calendar.approvedDayEditError(
+          active.value.day.date,
+          deleting.value ? 'delete' : active.value.day.userTimeId ? 'edit' : 'create'
+        )
     if (locked) return locked
     if (isGroup.value) return groupValidation()
     if (needsReason.value && (!draft.comment.trim() || [...draft.comment.trim()].length > 4000)) return 'Укажите причину изменения: от 1 до 4000 символов.'
@@ -406,7 +409,7 @@ export const useDayEditorStore = defineStore('day-editor', () => {
       || year !== calendar.currentYear || month !== calendar.currentMonth) return
     day = calendar.data.find((item) => historyDayKey(item.date) === historyDayKey(day.date))
     if (!day) return
-    const locked = calendar.approvedMonthEditError(day.userTimeId ? 'edit' : 'create')
+    const locked = calendar.approvedDayEditError(day.date, day.userTimeId ? 'edit' : 'create')
     if (locked) { useNotificationStore().addNotification(locked, 'warning'); return }
     if (calendar.managerOperation(day.userTimeId ? 'edit' : 'create')) {
       const restriction = calendar.managerDayError(day)
@@ -440,8 +443,9 @@ export const useDayEditorStore = defineStore('day-editor', () => {
     const missing = requested.filter((date) => !available.has(date)).length
     if (missing) { useNotificationStore().addNotification(`Недоступны ${missing} выбранных дат. Обновите календарь.`, 'warning'); return }
     const selected = requested.map((date) => ({ ...available.get(date) }))
-    if (calendar.employeeMonthLocked) {
-      useNotificationStore().addNotification(calendar.approvedMonthEditError('edit'), 'warning')
+    const lockedGroup = calendar.daysLockError(selected, 'edit')
+    if (lockedGroup) {
+      useNotificationStore().addNotification(lockedGroup, 'warning')
       return
     }
     const day = selected.find((item) => historyDayKey(item.date) === anchorDate) || selected[0]

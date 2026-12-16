@@ -7,19 +7,27 @@
       <ButtonUI type="muted" @click="changeModeSelecting">
         {{ selectingStore.isSelecting ? 'Отменить' : 'Выбрать' }}
       </ButtonUI>
-      <ButtonUI v-if="selectingStore.selectedCount && !calendarStore.employeeMonthLocked" type="muted" @click="editSelected">
+      <ButtonUI
+        v-if="selectingStore.selectedCount && !selectionLockError"
+        type="muted"
+        @click="editSelected"
+      >
         Редактировать ({{ selectingStore.selectedCount }})
       </ButtonUI>
-      <template v-if="selectingStore.isSelecting && !calendarStore.employeeMonthLocked">
+      <template v-if="selectingStore.isSelecting && !selectionLockError">
         <span
           class="calendar-action-item"
           v-for="value in menuItems"
+          :key="value.action"
           :title="value.label"
           @click="handleContextAction(value.action)"
         >
           <i :class="value.icon"></i>
         </span>
       </template>
+      <span v-if="selectionLockError" class="selection-lock-hint">
+        {{ selectionLockError }}
+      </span>
     </div>
 
     <div class="calendar-grid">
@@ -27,23 +35,27 @@
 
       <DayCalendarIsntCurrentMonth
         v-if="!calendarStore.isLoading"
-        v-for="_ in prevMonthDays"
+        v-for="(_, idx) in prevMonthDays"
+        :key="`prev-${idx}`"
         @click="selectingStore.clearSelection"
       />
       <DayCalendarMobile
         v-if="!calendarStore.isLoading"
         v-for="day in calendarDays"
+        :key="day.date"
         :day="day"
         :is-selected="selectingStore.isItemSelected(day)"
       />
       <DayCalendarIsntCurrentMonth
         v-else
-        v-for="_ in 35"
+        v-for="n in 35"
+        :key="`skel-${n}`"
         @click="selectingStore.clearSelection"
       />
       <DayCalendarIsntCurrentMonth
         v-if="!calendarStore.isLoading"
-        v-for="_ in nextMonthDays"
+        v-for="(_, idx) in nextMonthDays"
+        :key="`next-${idx}`"
         @click="selectingStore.clearSelection"
       />
     </div>
@@ -54,39 +66,49 @@
 import HeaderCalendar from '@/components/Calendar/HeaderCalendar.vue'
 import { SelectingHelper } from '@/helpers/selecting.helpers'
 import { useAddReportModalStore } from '@/stores/addReportModal'
-import { computed } from 'vue'
+import { computed, onUnmounted } from 'vue'
 import { applyDayAction } from '@/helpers/usertimeentry.helpers'
 import { useCalendarStore } from '@/stores/calendar'
 import { useDayTypesStore } from '@/stores/dayTypes'
+import { useNotificationStore } from '@/stores/notification'
 import { useSelectingStore } from '@/stores/selecting'
 import { parseDate } from '@/utils/date.utils'
 import { storeToRefs } from 'pinia'
-import { onUnmounted } from 'vue'
 import DayCalendarIsntCurrentMonth from './DayCalendarIsntCurrentMonth.vue'
 
 import ButtonUI from '@/components/ButtonUI.vue'
 import DayCalendarMobile from './DayCalendarMobile.vue'
 
 const selectingStore = useSelectingStore()
+const notificationStore = useNotificationStore()
 
 const calendarStore = useCalendarStore()
 const { calendarDays, prevMonthDays, nextMonthDays } =
   storeToRefs(calendarStore)
 
 const dayTypesStore = useDayTypesStore()
-const editSelected = () => useAddReportModalStore().open()
+const selectionLockError = computed(() =>
+  selectingStore.selectedCount > 0
+    ? calendarStore.daysLockError(Array.from(selectingStore.selectedItems), 'edit')
+    : ''
+)
+
+const editSelected = () => {
+  if (selectionLockError.value) {
+    notificationStore.addNotification(selectionLockError.value, 'warning')
+    return
+  }
+  useAddReportModalStore().open()
+}
 
 // Определяем пункты меню
 const legacyMenuItems = [
-  // { action: 'medical', label: 'Больничный', icon: 'fa-regular fa-house-medical' },
-  // { action: 'decree', label: 'Декрет', icon: 'decree' },
   { action: 'time-off', label: 'Отгул', icon: 'fa-regular fa-user-clock' },
   {
     action: 'standardWork',
     label: 'Рабочий день',
     icon: 'fa-regular fa-briefcase',
   },
-  // { action: 'separator2', type: 'separator' },
   {
     action: 'clear',
     label: 'Очистить',
@@ -95,18 +117,42 @@ const legacyMenuItems = [
   },
 ]
 
-const menuItems = computed(() => calendarStore.isManagerCalendar ? [
-  { action: 'edit', label: 'Изменить рабочее время', icon: 'fa-regular fa-pen' },
-  { action: 'clear', label: 'Удалить рабочую запись', icon: 'fa-regular fa-trash', danger: true },
-] : legacyMenuItems)
+const menuItems = computed(() =>
+  calendarStore.isManagerCalendar
+    ? [
+        {
+          action: 'edit',
+          label: 'Изменить рабочее время',
+          icon: 'fa-regular fa-pen',
+        },
+        {
+          action: 'clear',
+          label: 'Удалить рабочую запись',
+          icon: 'fa-regular fa-trash',
+          danger: true,
+        },
+      ]
+    : legacyMenuItems
+)
 
 // Обработчик действий меню
 const handleContextAction = async (action) => {
-  if (calendarStore.employeeMonthLocked) return
   try {
     const days = Array.from(selectingStore.selectedItems)
-    const managerAction = action === 'clear' ? calendarStore.managerOperation('delete')
-      : days.some((day) => calendarStore.managerOperation(day.userTimeId ? 'edit' : 'create'))
+    const locked = calendarStore.daysLockError(
+      days,
+      action === 'clear' ? 'delete' : 'edit'
+    )
+    if (locked) {
+      notificationStore.addNotification(locked, 'warning')
+      return
+    }
+    const managerAction =
+      action === 'clear'
+        ? calendarStore.managerOperation('delete')
+        : days.some((day) =>
+            calendarStore.managerOperation(day.userTimeId ? 'edit' : 'create')
+          )
     if (action === 'edit' || managerAction) {
       useAddReportModalStore().open()
       return
@@ -128,19 +174,12 @@ const selectingHelper = new SelectingHelper(selectingStore)
 
 // Настраиваем store для работы с днями календаря
 selectingStore.configure({
-  // Функция для получения всех доступных дней
   itemsGetter: () => calendarDays.value,
-
-  // Проверка, можно ли выбрать день (только дни текущего месяца)
   itemValidator: (day) => day,
-
-  // Сравнение дней по дате
   itemComparator: (day1, day2) => {
     if (!day1?.date || !day2?.date) return false
     return parseDate(day1.date).getTime() === parseDate(day2.date).getTime()
   },
-
-  // Выбор диапазона дней
   rangeSelector: (startDay, endDay) => {
     if (!startDay?.date || !endDay?.date) return []
 
@@ -154,7 +193,6 @@ selectingStore.configure({
     for (let i = start.getDate(); i <= end.getDate(); i++) {
       const day = calendarDays.value.find((d) => {
         return parseDate(d.date).getDate() === i
-        // else return false;
       })
       if (day) {
         selectedDays.push(day)
@@ -185,7 +223,6 @@ onUnmounted(() => {
   flex-direction: column;
   gap: calc(var(--padding-secondary) / 2);
   border-radius: var(--border-radius);
-
   transition: all 0.2s ease;
 }
 
@@ -205,8 +242,15 @@ onUnmounted(() => {
   flex-wrap: wrap;
   grid-column: 1/8;
   display: flex;
+  align-items: center;
   gap: calc(var(--padding-secondary) / 2);
   transition: all 0.2s ease;
+}
+
+.selection-lock-hint {
+  font-size: 0.8rem;
+  color: var(--warn);
+  line-height: 1.3;
 }
 
 .calendar-action-item {

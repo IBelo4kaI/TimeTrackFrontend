@@ -1,8 +1,15 @@
 <template>
-  <div class="print-title">Отчёт по сотрудникам</div>
+  <div class="print-title">
+    Отчёт по сотрудникам{{ selectedWeekLabel ? ` (${selectedWeekLabel})` : '' }}
+  </div>
   <div class="table-wrapper">
     <div class="table-toolbar">
-      <span class="table-title">Статистика по сотрудникам</span>
+      <span class="table-title">
+        Статистика по сотрудникам
+        <span v-if="selectedWeekLabel" class="table-period-badge">
+          {{ selectedWeekLabel }}
+        </span>
+      </span>
       <ButtonUI
         icon="fa-regular fa-print"
         type="muted"
@@ -39,7 +46,9 @@
             <th class="th align-center">Отпуск</th>
             <th class="th align-center">Декрет</th>
             <th class="th align-left">Согласование</th>
-            <th class="th align-left">Последнее подтверждение</th>
+            <th class="th align-left">
+              {{ isWeekMode ? 'Подтверждение' : 'Последнее подтверждение' }}
+            </th>
             <th class="th align-center"></th>
           </tr>
         </thead>
@@ -110,22 +119,87 @@
                   </td>
                   <td class="td align-center">{{ row.decreeDays }}</td>
                 </template>
+
+                <!-- Колонка «Согласование» -->
                 <td class="td td-approval">
-                  <Badge
-                    :type="
-                      row.requiresApproval === false
-                        ? 'muted'
-                        : TIMESHEET_STATUSES[row.status]?.type || 'muted'
-                    "
-                  >
-                    {{
-                      row.requiresApproval === false
-                        ? 'Подтверждение не требуется'
-                        : TIMESHEET_STATUSES[row.status]?.label ||
-                          'Неизвестный статус'
-                    }}
-                  </Badge>
+                  <template v-if="row.requiresApproval === false">
+                    <Badge type="muted">Подтверждение не требуется</Badge>
+                  </template>
+
+                  <!-- Режим конкретной недели -->
+                  <template v-else-if="isWeekMode && row.selectedWeek">
+                    <div class="week-status-cell">
+                      <Badge
+                        :type="
+                          WEEK_TIMESHEET_STATUSES[row.selectedWeek.status]
+                            ?.type || 'muted'
+                        "
+                      >
+                        {{
+                          WEEK_TIMESHEET_STATUSES[row.selectedWeek.status]
+                            ?.label || 'Неизвестный статус'
+                        }}
+                      </Badge>
+                      <small
+                        v-if="
+                          row.selectedWeek.status !== 'approved' &&
+                          !row.selectedWeek.approvable &&
+                          row.selectedWeek.approvableAtText
+                        "
+                        class="week-opens-hint"
+                      >
+                        с {{ row.selectedWeek.approvableAtText }}
+                      </small>
+                    </div>
+                  </template>
+
+                  <!-- Режим всего месяца: сегменты Н1..Н5 + агрегированный статус -->
+                  <template v-else>
+                    <div class="month-weeks-cell">
+                      <div
+                        v-if="row.weeks.length"
+                        class="week-segments"
+                        role="group"
+                        :aria-label="`Недели месяца: ${row.name}`"
+                      >
+                        <button
+                          v-for="week in row.weeks"
+                          :key="week.weekStart"
+                          type="button"
+                          class="week-segment"
+                          :class="[
+                            weekSegmentClass(week),
+                            {
+                              'week-segment--clickable':
+                                canToggleWeekSegment(row, week),
+                            },
+                          ]"
+                          :disabled="
+                            !canToggleWeekSegment(row, week) ||
+                            reportStore.isDeciding(row.id, week.weekStart) ||
+                            isLoading
+                          "
+                          v-tooltip="weekSegmentTooltip(row, week)"
+                          @click="onToggleWeekSegment(row, week)"
+                        >
+                          <i
+                            v-if="reportStore.isDeciding(row.id, week.weekStart)"
+                            class="fa-regular fa-spinner fa-spin"
+                          ></i>
+                          <span v-else>Н{{ week.index }}</span>
+                        </button>
+                      </div>
+                      <span
+                        class="month-weeks-summary"
+                        :class="`month-weeks-summary--${row.status}`"
+                      >
+                        {{ monthStatusCaption(row) }}
+                      </span>
+                    </div>
+                  </template>
                 </td>
+
+                <!-- Колонка «Последнее подтверждение» -->
                 <td class="td td-confirmation">
                   <template v-if="row.approvedBy">
                     <span>{{ row.approvedByName }}</span>
@@ -133,6 +207,8 @@
                   </template>
                   <span v-else class="td-muted">—</span>
                 </td>
+
+                <!-- Действия -->
                 <td class="td align-center">
                   <div class="row-actions">
                     <RouterLink :to="calendarLinkFor(row)">
@@ -140,33 +216,122 @@
                         <i class="fa-regular fa-calendar"></i>
                       </ButtonUI>
                     </RouterLink>
-                    <ButtonUI
-                      v-if="row.canApprove && TIMESHEET_STATUSES[row.status]"
-                      class="approval-action"
-                      :type="row.status === 'approved' ? 'muted' : 'success'"
-                      :disabled="
-                        reportStore.isDeciding(row.id) ||
-                        isLoading ||
-                        !Number.isSafeInteger(row.revision) ||
-                        (row.status !== 'approved' && !row.monthComplete && !row.canApproveEarly)
-                      "
-                      :title="row.status !== 'approved' && !row.monthComplete ? 'Месяц ещё не завершён' : undefined"
-                      :aria-label="`${row.status === 'approved' ? 'Снять подтверждение' : 'Подтвердить'}: ${row.name}`"
-                      @click="
-                        reportStore.setApproval(
-                          row.id,
-                          row.status !== 'approved'
-                        )
+
+                    <!-- Действие в режиме конкретной недели -->
+                    <template
+                      v-if="
+                        isWeekMode &&
+                        row.canApprove &&
+                        row.requiresApproval !== false &&
+                        row.selectedWeek
                       "
                     >
-                      {{
-                        reportStore.isDeciding(row.id)
-                          ? 'Сохранение…'
-                          : row.status === 'approved'
-                            ? 'Снять подтверждение'
-                            : 'Подтвердить'
-                      }}
-                    </ButtonUI>
+                      <ButtonUI
+                        class="approval-action"
+                        :type="
+                          row.selectedWeek.status === 'approved'
+                            ? 'muted'
+                            : row.selectedWeek.approvable
+                              ? 'success'
+                              : 'muted'
+                        "
+                        :disabled="
+                          reportStore.isDeciding(
+                            row.id,
+                            row.selectedWeek.weekStart
+                          ) ||
+                          isLoading ||
+                          !Number.isSafeInteger(row.selectedWeek.revision) ||
+                          (row.selectedWeek.status !== 'approved' &&
+                            !row.selectedWeek.approvable &&
+                            !row.canApproveEarly)
+                        "
+                        :title="
+                          row.selectedWeek.status !== 'approved' &&
+                          !row.selectedWeek.approvable
+                            ? row.selectedWeek.approvableAtText
+                              ? `Откроется ${row.selectedWeek.approvableAtText}`
+                              : 'Неделя ещё не завершена'
+                            : undefined
+                        "
+                        :aria-label="`${row.selectedWeek.status === 'approved' ? 'Снять подтверждение недели' : 'Подтвердить неделю'}: ${row.name}`"
+                        @click="
+                          reportStore.setWeekApproval(
+                            row.id,
+                            row.selectedWeek.weekStart,
+                            row.selectedWeek.status !== 'approved'
+                          )
+                        "
+                      >
+                        {{
+                          reportStore.isDeciding(
+                            row.id,
+                            row.selectedWeek.weekStart
+                          )
+                            ? 'Сохранение…'
+                            : row.selectedWeek.status === 'approved'
+                              ? 'Снять'
+                              : row.selectedWeek.approvable
+                                ? 'Подтвердить'
+                                : 'Досрочно'
+                        }}
+                      </ButtonUI>
+                    </template>
+
+                    <!-- Действия в режиме всего месяца -->
+                    <template
+                      v-else-if="
+                        !isWeekMode &&
+                        row.canApprove &&
+                        row.requiresApproval !== false &&
+                        row.weeks.length
+                      "
+                    >
+                      <ButtonUI
+                        v-if="row.status === 'approved'"
+                        class="approval-action"
+                        type="muted"
+                        :disabled="reportStore.isDeciding(row.id) || isLoading"
+                        :aria-label="`Снять подтверждение со всех недель: ${row.name}`"
+                        @click="reportStore.setApproval(row.id, false)"
+                      >
+                        {{
+                          reportStore.isDeciding(row.id)
+                            ? 'Сохранение…'
+                            : 'Снять все'
+                        }}
+                      </ButtonUI>
+                      <template v-else>
+                        <ButtonUI
+                          class="approval-action"
+                          :type="
+                            row.approvablePendingCount > 0 ? 'success' : 'muted'
+                          "
+                          :disabled="
+                            reportStore.isDeciding(row.id) ||
+                            isLoading ||
+                            (row.approvablePendingCount === 0 &&
+                              !row.canApproveEarly)
+                          "
+                          :title="batchApproveTitle(row)"
+                          :aria-label="`Подтвердить недели: ${row.name}`"
+                          @click="reportStore.setApproval(row.id, true)"
+                        >
+                          {{ batchApproveLabel(row) }}
+                        </ButtonUI>
+                        <ButtonUI
+                          v-if="row.approvedWeeksCount > 0"
+                          class="unapprove-all-icon"
+                          type="muted"
+                          :disabled="reportStore.isDeciding(row.id) || isLoading"
+                          v-tooltip="'Снять подтверждение со всех недель'"
+                          :aria-label="`Снять подтверждение со всех недель: ${row.name}`"
+                          @click="reportStore.setApproval(row.id, false)"
+                        >
+                          <i class="fa-regular fa-xmark"></i>
+                        </ButtonUI>
+                      </template>
+                    </template>
                   </div>
                 </td>
               </tr>
@@ -184,11 +349,15 @@
 
 <script setup>
 import Badge from '@/components/Badge.vue'
-import { TIMESHEET_STATUSES } from '@/constants/timesheet.constants'
+import {
+  TIMESHEET_STATUSES,
+  WEEK_TIMESHEET_STATUSES,
+} from '@/constants/timesheet.constants'
 import ButtonUI from '@/components/ButtonUI.vue'
 import LoaderTitle from '@/components/Loader/LoaderTitle.vue'
 import SelectUI from '@/components/SelectUI.vue'
 import { useReportStore } from '@/stores/report'
+import { formatApprovedDateTime } from '@/utils/timesheetWeeks.utils'
 import { computed } from 'vue'
 import { RouterLink } from 'vue-router'
 
@@ -198,13 +367,13 @@ const props = defineProps({
   departments: { type: Array, default: () => [] },
   modelValue: { type: String, default: 'all' },
   status: { type: String, default: 'all' },
+  selectedWeekStart: { type: String, default: null },
+  selectedWeekLabel: { type: String, default: '' },
 })
 
 const reportStore = useReportStore()
+const isWeekMode = computed(() => !!props.selectedWeekStart)
 
-// Табель показывает статистику за месяц из reportStore.currentDate — календарь
-// сотрудника открываем на том же месяце (см. pages/calendar/Index.vue,
-// который по query id/month/year подставляет calendarStore.selectedUserId).
 function calendarLinkFor(row) {
   return {
     name: 'calendar',
@@ -217,19 +386,101 @@ function calendarLinkFor(row) {
 }
 
 defineEmits(['update:modelValue', 'update:status'])
-const statusOptions = [
-  { label: 'Все статусы', value: 'all' },
-  ...Object.entries(TIMESHEET_STATUSES).map(([value, meta]) => ({
-    label: meta.label,
-    value,
-  })),
-]
-const formatApprovedAt = (value) => {
-  if (!value) return 'Дата не сохранена'
-  const date = new Date(value)
-  return Number.isNaN(date.getTime())
-    ? 'Дата не сохранена'
-    : date.toLocaleString('ru-RU')
+
+const statusOptions = computed(() => {
+  const source = isWeekMode.value ? WEEK_TIMESHEET_STATUSES : TIMESHEET_STATUSES
+  return [
+    { label: 'Все статусы', value: 'all' },
+    ...Object.entries(source).map(([value, meta]) => ({
+      label: meta.label,
+      value,
+    })),
+  ]
+})
+
+const formatApprovedAt = (value) => formatApprovedDateTime(value)
+
+const weekSegmentClass = (week) => {
+  if (week.status === 'approved') return 'week-segment--approved'
+  if (week.approvable) return 'week-segment--ready'
+  return 'week-segment--future'
+}
+
+const canToggleWeekSegment = (row, week) => {
+  if (!row.canApprove || row.requiresApproval === false) return false
+  if (week.status === 'approved') return true
+  return week.approvable === true || row.canApproveEarly === true
+}
+
+const weekSegmentTooltip = (row, week) => {
+  const base = `Н${week.index} (${week.rangeShort})`
+  if (week.status === 'approved') {
+    const details = [
+      week.approvedByName,
+      week.approvedAt ? formatApprovedDateTime(week.approvedAt) : '',
+    ]
+      .filter(Boolean)
+      .join(', ')
+    const hint = row.canApprove ? ' · Клик: снять подтверждение' : ''
+    return `${base} · Подтверждена${details ? ` (${details})` : ''}${hint}`
+  }
+  if (week.approvable) {
+    const hint = row.canApprove ? ' · Клик: подтвердить' : ''
+    return `${base} · Доступна к подтверждению${hint}`
+  }
+  const opens = week.approvableAtText
+    ? `Откроется ${week.approvableAtText}`
+    : 'Неделя ещё не завершена'
+  const early =
+    row.canApprove && row.canApproveEarly
+      ? ' · Клик: подтвердить досрочно'
+      : ''
+  return `${base} · ${opens}${early}`
+}
+
+const onToggleWeekSegment = (row, week) => {
+  if (!canToggleWeekSegment(row, week)) return
+  void reportStore.setWeekApproval(
+    row.id,
+    week.weekStart,
+    week.status !== 'approved'
+  )
+}
+
+const monthStatusCaption = (row) => {
+  if (row.status === 'approved') return 'Подтверждён'
+  if (row.status === 'partial') {
+    return `${row.approvedWeeksCount} из ${row.totalWeeksCount} нед.`
+  }
+  return 'Ожидает подтверждения'
+}
+
+const batchApproveLabel = (row) => {
+  if (reportStore.isDeciding(row.id)) return 'Сохранение…'
+  if (row.approvablePendingCount > 0) {
+    const remaining = row.totalWeeksCount - row.approvedWeeksCount
+    if (row.approvablePendingCount === remaining && row.approvedWeeksCount === 0) {
+      return 'Подтвердить все'
+    }
+    return `Подтвердить (${row.approvablePendingCount})`
+  }
+  if (row.incompletePendingCount > 0 && row.canApproveEarly) {
+    return 'Досрочно'
+  }
+  return 'Подтвердить'
+}
+
+const batchApproveTitle = (row) => {
+  if (row.approvablePendingCount > 0) {
+    return `Подтвердить все доступные недели (${row.approvablePendingCount})`
+  }
+  const next = row.weeks.find((w) => w.status !== 'approved' && !w.approvable)
+  if (next?.approvableAtText) {
+    return row.canApproveEarly
+      ? `Незавершённые недели откроются ${next.approvableAtText} (доступно досрочное подтверждение)`
+      : `Ближайшая неделя откроется ${next.approvableAtText}`
+  }
+  return undefined
 }
 
 // Офис/удалёнка показываются, только если кто-то работал удалённо
@@ -244,7 +495,6 @@ const departmentOptions = computed(() => [
   ...props.departments.map((d) => ({ label: d, value: d })),
 ])
 
-// "Все отделы" — с заголовками отделов, один отдел — плоский список
 const sections = computed(() => {
   if (props.modelValue !== 'all' || !props.departments.length) {
     return [{ key: 'all', department: null, rows: props.rows }]
@@ -265,7 +515,6 @@ const sections = computed(() => {
     }))
 })
 
-// Нет нормы (0) — не красим: сравнивать не с чем
 const variant = (total, standard) => {
   if (!standard) return ''
   return total >= standard ? 'success' : 'warn'
@@ -308,10 +557,22 @@ function print() {
 }
 
 .table-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.6rem;
   font-size: 1rem;
   font-weight: 600;
   color: var(--text);
   flex: 1;
+}
+
+.table-period-badge {
+  padding: 0.18rem 0.55rem;
+  border-radius: 999px;
+  background: var(--muted-accent);
+  color: var(--accent);
+  font-size: 0.78rem;
+  font-weight: 600;
 }
 
 .table-scroll {
@@ -389,26 +650,6 @@ function print() {
   color: var(--accent);
 }
 
-.calendar-link {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 1.71rem;
-  height: 1.71rem;
-  border-radius: var(--border-radius);
-  color: var(--muted-text);
-  font-size: 0.86rem;
-  flex-shrink: 0;
-  transition:
-    color 0.15s ease,
-    background 0.15s ease;
-}
-
-.calendar-link:hover {
-  color: var(--accent);
-  background: var(--background);
-}
-
 .align-left {
   text-align: left;
 }
@@ -430,6 +671,109 @@ function print() {
 .td-approval {
   white-space: nowrap;
 }
+
+.week-status-cell {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.25rem;
+}
+
+.week-opens-hint {
+  font-size: 0.74rem;
+  color: var(--muted-text);
+}
+
+.month-weeks-cell {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.3rem;
+}
+
+.week-segments {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+}
+
+.week-segment {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 2.1rem;
+  height: 1.65rem;
+  padding: 0 0.35rem;
+  border-radius: 0.4rem;
+  border: 1px solid var(--border-color);
+  font-size: 0.72rem;
+  font-weight: 700;
+  background: var(--background);
+  color: var(--muted-text);
+  transition: all 0.18s ease;
+}
+
+.week-segment--clickable {
+  cursor: pointer;
+}
+
+.week-segment:disabled:not(.week-segment--clickable) {
+  cursor: default;
+}
+
+.week-segment--approved {
+  background: var(--muted-success);
+  border-color: var(--success);
+  color: var(--success);
+}
+
+.week-segment--approved.week-segment--clickable:hover:not(:disabled) {
+  filter: brightness(0.94);
+}
+
+.week-segment--ready {
+  background: var(--muted-warn);
+  border-color: var(--warn);
+  color: var(--warn);
+}
+
+.week-segment--ready.week-segment--clickable:hover:not(:disabled) {
+  background: var(--muted-success);
+  border-color: var(--success);
+  color: var(--success);
+}
+
+.week-segment--future {
+  background: var(--muted-foreground);
+  border-style: dashed;
+  color: var(--muted-text);
+  opacity: 0.75;
+}
+
+.week-segment--future.week-segment--clickable:hover:not(:disabled) {
+  opacity: 1;
+  background: var(--muted-accent);
+  border-color: var(--accent);
+  border-style: solid;
+  color: var(--accent);
+}
+
+.month-weeks-summary {
+  font-size: 0.75rem;
+  font-weight: 500;
+  color: var(--muted-text);
+}
+
+.month-weeks-summary--approved {
+  color: var(--success);
+  font-weight: 600;
+}
+
+.month-weeks-summary--partial {
+  color: var(--warn);
+  font-weight: 600;
+}
+
 .td-confirmation {
   min-width: 13rem;
   max-width: 20rem;
@@ -448,18 +792,22 @@ function print() {
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: 0.5rem;
+  gap: 0.45rem;
 }
 .approval-action {
   white-space: nowrap;
-  font-size: 0.9rem;
+  font-size: 0.85rem;
 }
 .approval-action:disabled {
-  cursor: wait;
+  cursor: not-allowed;
   opacity: 0.6;
 }
+.unapprove-all-icon {
+  padding-inline: 0.65rem;
+}
 @media print {
-  .approval-action {
+  .approval-action,
+  .unapprove-all-icon {
     display: none !important;
   }
   .table,
@@ -509,8 +857,6 @@ function print() {
     -webkit-print-color-adjust: exact;
     print-color-adjust: exact;
     overflow: hidden;
-  }
-  .table {
   }
 }
 </style>

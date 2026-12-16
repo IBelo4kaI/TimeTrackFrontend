@@ -13,9 +13,10 @@ export const vTooltip = {
     let hideTimer = null
 
     const getOptions = () => {
-      if (typeof binding.value === 'string') {
+      const current = el._tooltipBinding || binding
+      if (typeof current.value === 'string') {
         return {
-          content: binding.value,
+          content: current.value,
           position: 'top',
           delay: 200,
           offset: 8,
@@ -24,11 +25,11 @@ export const vTooltip = {
       }
 
       return {
-        content: binding.value?.content ?? '',
-        position: binding.value?.position ?? 'top',
-        delay: binding.value?.delay ?? 200,
-        offset: binding.value?.offset ?? 8,
-        html: binding.value?.html ?? false,
+        content: current.value?.content ?? '',
+        position: current.value?.position ?? 'top',
+        delay: current.value?.delay ?? 200,
+        offset: current.value?.offset ?? 8,
+        html: current.value?.html ?? false,
       }
     }
 

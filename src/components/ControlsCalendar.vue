@@ -28,7 +28,7 @@
     <div class="controls-action">
       <ButtonUI
         v-if="page == 'calendar'"
-        :disabled="store.employeeMonthLocked"
+        :disabled="isAddDisabled"
         icon="fa-light fa-plus"
         @click="modalStore.open()"
       >
@@ -54,6 +54,14 @@ const { page, store } = defineProps({
 })
 
 const isCalendarControl = computed(() => page === 'calendar' || page === 'calendar-mobile')
+const isAddDisabled = computed(() => {
+  if (!isCalendarControl.value) return false
+  if (store.allWeeksLocked) return true
+  if (selectingStore.selectedCount > 0 && typeof store.daysLockError === 'function') {
+    return !!store.daysLockError(Array.from(selectingStore.selectedItems))
+  }
+  return false
+})
 
 const modalStore = useAddReportModalStore()
 const selectingStore = useSelectingStore()
