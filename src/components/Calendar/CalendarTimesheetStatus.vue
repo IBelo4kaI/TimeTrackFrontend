@@ -1,12 +1,38 @@
 <template>
   <div class="timesheet-status">
-    <div class="status-header">
-      <span
-        :class="['status-value', meta?.type, { unavailable: !meta }]"
-        role="status"
-      >
-        {{ loading ? 'Загрузка…' : headerLabel }}
-      </span>
+    <component
+      :is="canToggleWeeks ? 'button' : 'div'"
+      :type="canToggleWeeks ? 'button' : undefined"
+      class="status-header"
+      :class="{
+        'status-header--toggle': canToggleWeeks,
+        'status-header--collapsed': !hasExpandedContent,
+      }"
+      :aria-expanded="canToggleWeeks ? isWeeksExpanded : undefined"
+      v-tooltip="
+        canToggleWeeks
+          ? {
+              content: isWeeksExpanded ? 'Скрыть список недель' : 'Показать недели',
+              position: 'left',
+            }
+          : undefined
+      "
+      @click="canToggleWeeks && toggleWeeks()"
+    >
+      <div class="status-header__top">
+        <span
+          :class="['status-value', meta?.type, { unavailable: !meta }]"
+          role="status"
+        >
+          {{ loading ? 'Загрузка…' : headerLabel }}
+        </span>
+        <i
+          v-if="canToggleWeeks"
+          class="fa-regular fa-chevron-down status-chevron"
+          :class="{ 'status-chevron--open': isWeeksExpanded }"
+          aria-hidden="true"
+        ></i>
+      </div>
       <div
         v-if="!loading && requiresApproval && weeks.length"
         class="weeks-progress"
@@ -17,8 +43,9 @@
           :style="{ width: `${(approvedCount / weeks.length) * 100}%` }"
         ></div>
       </div>
-    </div>
+    </component>
 
+    <template v-if="isWeeksExpanded">
     <div
       v-if="!loading && requiresApproval && weeks.length"
       class="weeks-list"
@@ -162,6 +189,7 @@
           : 'Подтверждённые недели закрыты для редактирования. Открытые недели можно изменять свободно.'
       }}
     </p>
+    </template>
 
     <ButtonUI
       v-if="!loading && (!meta || calendar.historyError)"
@@ -182,7 +210,7 @@
 </template>
 
 <script setup>
-import { computed } from 'vue'
+import { computed, ref } from 'vue'
 import ButtonUI from '@/components/ButtonUI.vue'
 import { TIMESHEET_STATUSES } from '@/constants/timesheet.constants'
 import {
@@ -191,7 +219,27 @@ import {
   formatWeekRangeShort,
 } from '@/utils/timesheetWeeks.utils'
 
+const STORAGE_KEY = 'calendar_timesheet_weeks_expanded'
+const readStoredExpanded = () => {
+  try {
+    const saved = localStorage.getItem(STORAGE_KEY)
+    return saved === null ? true : saved === 'true'
+  } catch {
+    return true
+  }
+}
+
 const props = defineProps({ calendar: { type: Object, required: true } })
+const isWeeksExpanded = ref(readStoredExpanded())
+
+const toggleWeeks = () => {
+  isWeeksExpanded.value = !isWeeksExpanded.value
+  try {
+    localStorage.setItem(STORAGE_KEY, String(isWeeksExpanded.value))
+  } catch {
+    // ignore storage errors
+  }
+}
 
 const staleState = computed(() => {
   const state = props.calendar.monthState
@@ -209,6 +257,14 @@ const requiresApproval = computed(
   () => props.calendar.monthState?.requiresApproval !== false
 )
 const weeks = computed(() => props.calendar.monthWeeks || [])
+const canToggleWeeks = computed(
+  () => !loading.value && requiresApproval.value && weeks.value.length > 0
+)
+const hasExpandedContent = computed(() => {
+  if (!loading.value && (!meta.value || props.calendar.historyError)) return true
+  if (!isWeeksExpanded.value) return false
+  return canToggleWeeks.value || (!loading.value && props.calendar.hasAnyLockedWeek)
+})
 const approvedCount = computed(
   () => weeks.value.filter((w) => w.status === 'approved').length
 )
@@ -302,14 +358,38 @@ const weekDetailsTooltip = (index, week) => {
   border: 0.07rem solid var(--border-color);
   border-radius: var(--border-radius);
   overflow: hidden;
+  transition: border-color 0.2s ease;
+}
+
+.timesheet-status:has(.status-header--toggle:hover) {
+  border-color: var(--accent);
 }
 
 .status-header {
   display: flex;
   flex-direction: column;
   gap: 0.45rem;
+  width: 100%;
   padding: 0.71rem;
   border-bottom: 0.07rem solid var(--border-color);
+  text-align: left;
+  transition: background 0.15s ease;
+}
+
+.status-header--collapsed {
+  border-bottom: none;
+}
+
+.status-header--toggle {
+  cursor: pointer;
+}
+
+.status-header__top {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.45rem;
+  position: relative;
 }
 
 .status-value {
@@ -317,6 +397,22 @@ const weekDetailsTooltip = (index, week) => {
   font-weight: 700;
   font-size: 0.95rem;
   overflow-wrap: anywhere;
+}
+
+.status-header--toggle .status-value {
+  padding-inline: 1.25rem;
+}
+
+.status-chevron {
+  position: absolute;
+  right: 0;
+  font-size: 0.8rem;
+  color: var(--muted-text);
+  transition: transform 0.2s ease;
+}
+
+.status-chevron--open {
+  transform: rotate(180deg);
 }
 
 .status-value.muted,

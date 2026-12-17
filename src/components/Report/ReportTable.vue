@@ -603,15 +603,15 @@ function print() {
 
 .tr {
   border-bottom: 1px solid var(--border-color);
-  transition: background 0.12s;
+  transition: border-color 0.12s;
 }
 
 .tr:last-child {
-  border-bottom: none;
+  border-bottom-color: transparent;
 }
 
 .tr:hover {
-  background: var(--background);
+  border-color: var(--accent);
 }
 
 .tr-department {

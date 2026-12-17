@@ -371,7 +371,7 @@ watch(
 }
 
 .period-tab:hover:not(.active) {
-  background: var(--background);
+  border-color: var(--accent);
   color: var(--text);
 }
 

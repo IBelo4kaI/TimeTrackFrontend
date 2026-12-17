@@ -95,18 +95,18 @@ onBeforeUnmount(() => {
   width: 2.857rem;
   height: 2.857rem;
   background: none;
-  border: none;
+  border: 0.07rem solid transparent;
   border-radius: var(--border-radius);
   color: var(--muted-text);
   font-size: 1.2rem;
   cursor: pointer;
   transition:
-    background 0.15s ease,
+    border-color 0.15s ease,
     color 0.15s ease;
 }
 
 .bell-btn:hover {
-  background: var(--background);
+  border-color: var(--accent);
   color: var(--text);
 }
 

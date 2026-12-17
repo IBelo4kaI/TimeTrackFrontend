@@ -70,6 +70,7 @@ const snowflakes = [
   display: flex;
   gap: 0.5rem;
   padding: 0.71rem;
+  border: 0.07rem solid transparent;
   border-radius: var(--border-radius);
   color: var(--nav-text, var(--muted-text));
   transition: all 0.3s ease;
@@ -77,7 +78,6 @@ const snowflakes = [
 
 .link:where(button) {
   width: 100%;
-  border: 0;
   background: transparent;
   font: inherit;
   text-align: left;
@@ -90,7 +90,7 @@ const snowflakes = [
 }
 
 .link:not(.active, .sending-snow):hover {
-  background: var(--nav-hover-bg, var(--background));
+  border-color: var(--accent);
   color: var(--text);
 }
 

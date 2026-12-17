@@ -150,18 +150,18 @@ onBeforeUnmount(() => {
   width: 2.857rem;
   height: 2.857rem;
   background: none;
-  border: none;
+  border: 0.07rem solid transparent;
   border-radius: var(--border-radius);
   color: var(--muted-text);
   font-size: 1.2rem;
   cursor: pointer;
   transition:
-    background 0.15s ease,
+    border-color 0.15s ease,
     color 0.15s ease;
 }
 
 .bell-btn:hover {
-  background: var(--background);
+  border-color: var(--accent);
   color: var(--text);
 }
 
@@ -254,19 +254,20 @@ onBeforeUnmount(() => {
   align-items: flex-start;
   gap: 0.57rem;
   padding: 0.71rem;
-  border-bottom: 0.07rem solid var(--border-color);
+  border: 0.07rem solid transparent;
+  border-bottom-color: var(--border-color);
   color: inherit;
   text-decoration: none;
   cursor: pointer;
-  transition: background 0.15s ease;
+  transition: border-color 0.15s ease;
 }
 
 .notification-item:last-child {
-  border-bottom: none;
+  border-bottom-color: transparent;
 }
 
 .notification-item:hover {
-  background: var(--background);
+  border-color: var(--accent);
 }
 
 .notification-item--unread {

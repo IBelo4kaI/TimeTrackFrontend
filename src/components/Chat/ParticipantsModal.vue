@@ -92,11 +92,13 @@ function leave() {
   align-items: center;
   gap: 0.71rem;
   padding: 0.57rem;
+  border: 0.07rem solid transparent;
   border-radius: var(--border-radius);
+  transition: border-color 0.15s ease;
 }
 
 .participants-modal__row:hover {
-  background: var(--background);
+  border-color: var(--accent);
 }
 
 .participants-modal__avatar {

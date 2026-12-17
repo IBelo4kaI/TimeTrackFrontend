@@ -494,18 +494,18 @@ function handleRowClick(row: Record<string, unknown>, index: number) {
 }
 
 .tr {
-   transition: background 0.12s;
+   transition: border-color 0.12s;
    border-bottom: 1px solid var(--border-color);
 }
 
 .tr:last-child {
-   border-bottom: none;
+   border-bottom-color: transparent;
 }
 .tr--clickable {
    cursor: pointer;
 }
 .tr--clickable:hover {
-   background: var(--background);
+   border-color: var(--accent);
 }
 .tr--selected {
    background: var(--muted-accent) !important;

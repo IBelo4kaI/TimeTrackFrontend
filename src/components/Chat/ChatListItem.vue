@@ -65,15 +65,17 @@ const time = computed(() => formatMessageTime(unwrapNullTime(props.chat.lastMess
   width: 100%;
   padding: 0.71rem;
   background: none;
-  border: none;
+  border: 0.07rem solid transparent;
   border-radius: var(--border-radius);
   cursor: pointer;
   text-align: left;
-  transition: background 0.15s ease;
+  transition:
+    background 0.15s ease,
+    border-color 0.15s ease;
 }
 
 .chat-item:hover {
-  background: var(--background);
+  border-color: var(--accent);
 }
 
 .chat-item--active {

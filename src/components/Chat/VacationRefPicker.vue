@@ -153,16 +153,18 @@ onMounted(async () => {
   width: 1.57rem;
   height: 1.57rem;
   border-radius: 50%;
-  border: none;
+  border: 0.07rem solid transparent;
   background: transparent;
   color: var(--muted-text);
   cursor: pointer;
   flex-shrink: 0;
-  transition: background 0.15s ease;
+  transition:
+    border-color 0.15s ease,
+    color 0.15s ease;
 }
 
 .vacation-ref-picker__remove:hover {
-  background: var(--background);
+  border-color: var(--accent);
   color: var(--destructive);
 }
 </style>

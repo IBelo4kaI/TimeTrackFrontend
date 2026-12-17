@@ -63,7 +63,7 @@ button {
   }
 
   .muted:hover {
-    background: var(--background);
+    border-color: var(--accent);
   }
 
   .muted-accent:hover {
